@@ -62,7 +62,7 @@ export default function JiraWorkspaceSelector({
           </div>
           <div className="min-w-0 flex-1">
             <h2 id="jira-workspace-title" className="font-semibold text-lg" style={{ color: "var(--text-primary)" }}>Choose your Jira workspace</h2>
-            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Your Atlassian account can access multiple sites. Select the site WhiteLotus AI should use for Jira queries.</p>
+            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Your Atlassian account can access multiple sites. Select the site Nexesis should use for Jira queries.</p>
           </div>
         </div>
 

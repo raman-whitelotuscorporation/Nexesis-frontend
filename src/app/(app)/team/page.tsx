@@ -96,7 +96,7 @@ export default function TeamPage() {
     setBusy(true); setError(null); setNotice("");
     try {
       await removeOrganizationMember(member.user_id);
-      setNotice(`${member.display_name} has been deactivated and removed from the active workspace roster.`);
+      setNotice(`${member.display_name} has been deactivated and removed from the workspace.`);
       invalidate();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not remove workspace member");
@@ -133,7 +133,7 @@ export default function TeamPage() {
           <header>
             <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "var(--accent)" }}>Workspace administration</p>
             <h1 className="text-2xl font-bold mt-1" style={{ color: "var(--text-primary)" }}>Team</h1>
-            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Manage the people who can access this organization and its connected knowledge.</p>
+            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Manage the people who can access this workspace and its connected knowledge.</p>
           </header>
 
           {error && <div className="rounded-xl px-4 py-3 text-sm" style={{ background: "var(--status-error-bg)", border: "1px solid var(--status-error-border)", color: "var(--status-error-text)" }}>{error}</div>}
@@ -146,7 +146,7 @@ export default function TeamPage() {
               <section className="rounded-2xl p-5" style={{ background: "var(--surface-card)", border: "1px solid var(--border)" }}>
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <p className="text-xs" style={{ color: "var(--text-muted)" }}>Current organization</p>
+                    <p className="text-xs" style={{ color: "var(--text-muted)" }}>Current workspace</p>
                     <h2 className="text-lg font-semibold mt-1" style={{ color: "var(--text-primary)" }}>{organization.name}</h2>
                     <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Workspace ID: {organization.tenant_id}</p>
                   </div>

@@ -4,10 +4,11 @@ import { useTheme } from "@/components/ThemeProvider";
 import UserMenu from "@/components/UserMenu";
 import NotificationBell from "@/components/NotificationBell";
 import type { User } from "@/types/chat";
+import type { SidebarMode } from "@/store/shellStore";
 import Link from "next/link";
 
 type Props = {
-  sidebarOpen: boolean;
+  sidebarMode: SidebarMode;
   onToggleSidebar: () => void;
   searchQuery: string;
   onSearchChange: (v: string) => void;
@@ -21,7 +22,7 @@ type Props = {
 };
 
 export default function AppNavbar({
-  sidebarOpen,
+  sidebarMode,
   onToggleSidebar,
   searchQuery,
   onSearchChange,
@@ -40,7 +41,7 @@ export default function AppNavbar({
       <button
         onClick={onToggleSidebar}
         className="icon-btn p-1.5 shrink-0"
-        title={sidebarOpen ? "Close sidebar" : "Open sidebar"}
+        title={sidebarMode === "open" ? "Collapse sidebar" : "Expand sidebar"}
       >
         <svg
           viewBox="0 0 24 24"

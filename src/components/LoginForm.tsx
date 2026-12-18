@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import Image from "next/image";
+import { BRAND } from "@/lib/brand";
 
 type Props = {
   onLogin: (email: string, password: string) => Promise<void>;
@@ -273,7 +274,7 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
                     boxShadow: "0 8px 32px var(--accent-glow)",
                   }}
                 >
-                  <Image src="/logo.png" alt="Whitelotus AI" width={52} height={52} className="rounded-xl block" />
+                  <Image src={BRAND.logo} alt={`${BRAND.name} logo`} width={52} height={52} className="rounded-xl block" />
                 </div>
               </div>
 
@@ -282,8 +283,8 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
               </h1>
               <p className="text-[13px] mt-1.5 text-center leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 {mode === "login"
-                  ? "Sign in to your Whitelotus workspace"
-                  : "Start your intelligent workspace journey"}
+                  ? `Sign in to your ${BRAND.name} workspace`
+                  : "Set up your workspace and start asking questions"}
               </p>
             </div>
 
@@ -310,7 +311,7 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
                 <>
                   {inviteToken ? (
                     <div className="rounded-xl px-3.5 py-3 text-xs" style={{ background: "var(--accent-glow)", border: "1px solid var(--border-focus)", color: "var(--text-secondary)" }}>
-                      You are accepting a workspace invitation. Your account will join the invited organization.
+                      You&apos;ve been invited to join a workspace. Create your account to get started.
                     </div>
                   ) : (
                     <Field label="Workspace name" htmlFor="reg-org">
@@ -369,7 +370,7 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
 
             {/* Divider + mode toggle */}
             <div className="mt-6 space-y-4">
-              <Divider label={mode === "login" ? "New to Whitelotus?" : "Already have an account?"} />
+              <Divider label={mode === "login" ? `New to ${BRAND.name}?` : "Already have an account?"} />
               <button
                 onClick={() => switchMode(mode === "login" ? "register" : "login")}
                 className="hover-surface w-full py-2.5 text-[13px] font-medium rounded-xl transition-all duration-200"
@@ -384,11 +385,6 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
             </div>
           </div>
         </div>
-
-        {/* Footer note */}
-        <p className="text-center text-[11px] mt-5 tracking-wide" style={{ color: "var(--text-muted)" }}>
-          WHITELOTUS AI · SECURE AUTH
-        </p>
       </div>
     </div>
   );

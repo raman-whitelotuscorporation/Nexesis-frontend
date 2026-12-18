@@ -14,6 +14,7 @@ import {
 import { pushNotification } from "@/hooks/useNotifications";
 import { listenAppEvent } from "@/lib/events";
 import { useSessionStore } from "@/store/sessionStore";
+import { queryClient } from "@/lib/queryClient";
 
 export type AuthState = "loading" | "unauthenticated" | "authenticated";
 
@@ -54,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (expiredFiredRef.current) return;
       expiredFiredRef.current = true;
       useSessionStore.getState().reset();
+      queryClient.clear();
       setUser(null);
       setAuthState("unauthenticated");
       pushNotification("warning", "Session expired", "Please sign in again.");
@@ -91,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const u = await getMe();
       setUser(u);
       setAuthState("authenticated");
-      pushNotification("success", "Account created", `Welcome to Whitelotus AI, ${u.display_name}!`);
+      pushNotification("success", "Account created", `Welcome to Nexesis, ${u.display_name}!`);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Registration failed");
       throw err;
@@ -100,8 +102,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await apiLogout();
-    if (user?.user_id) localStorage.removeItem(`wl_connected_plugins_${user.user_id}`);
+    if (user?.user_id) {
+      localStorage.removeItem(`wl_connected_plugins_${user.user_id}`);
+      localStorage.removeItem(`wl_plugin_statuses_${user.user_id}`);
+    }
+    localStorage.removeItem("wl_notifications");
     useSessionStore.getState().reset();
+      queryClient.clear();
     setUser(null);
     setAuthState("unauthenticated");
   }, [user]);

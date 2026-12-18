@@ -1,0 +1,276 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   LANDING CSS — Premium cinematic layer
+   Scoped to .landing or specific landing component classes.
+   Never bleeds into the authenticated application.
+═══════════════════════════════════════════════════════════════════════════ */
+
+html { scroll-padding-top: 84px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+/* Contrast (AA) */
+.landing.landing { --text-secondary: rgba(255,255,255,.72); --text-muted: rgba(255,255,255,.56); }
+
+/* Reveal: visible without JS; hidden only once JS flag is set */
+:root .reveal-hidden { opacity: 1; transform: none; will-change: auto; }
+html.js .reveal-hidden { opacity: 0; transform: translateY(20px); }
+
+/* Focus rings */
+.landing a:focus-visible,
+.landing button:focus-visible { outline: 2px solid #a5b4fc; outline-offset: 3px; border-radius: 8px; }
+
+/* ── Scroll progress bar ── */
+.scroll-progress {
+  position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60;
+  transform-origin: 0 50%;
+  transform: scaleX(var(--p, 0));
+  background: linear-gradient(90deg, #6366f1, #a78bfa, #4f8ef7);
+  pointer-events: none;
+}
+.nav-bar.scrolled {
+  background: rgba(6,6,14,.92);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-color: rgba(255,255,255,.06);
+  box-shadow: 0 1px 0 rgba(255,255,255,.04), 0 8px 40px rgba(0,0,0,.55);
+}
+
+/* ── Rotating conic border + 3D tilt ── */
+@property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.glow-border {
+  position: relative; padding: 1px; border-radius: 1.1rem;
+  background: conic-gradient(from var(--a), rgba(255,255,255,.05) 0 55%, rgba(139,120,255,.90) 75%, rgba(79,142,247,.85) 88%, rgba(255,255,255,.05));
+  animation: spin-a 8s linear infinite;
+  transform: perspective(1400px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform .25s ease-out;
+  box-shadow: 0 40px 120px -30px rgba(99,80,255,.35);
+}
+.glow-inner { border-radius: calc(1.1rem - 1px); overflow: hidden; background: #0a0a14; }
+@keyframes spin-a { to { --a: 360deg; } }
+
+/* ── Preview skeleton ── */
+.preview-skeleton {
+  min-height: 520px; border-radius: 1rem;
+  background: linear-gradient(90deg, #0a0a14, #14142c, #0a0a14);
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+}
+
+/* ── Spotlight cards ── */
+.landing-card, .landing-integration-card { position: relative; overflow: hidden; }
+.landing-card::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(139,120,255,.14), transparent 65%);
+}
+.landing-card:hover::before { opacity: 1; }
+@keyframes marq { to { transform: translateX(calc(-50% - 1.5rem)); } }
+
+
+@keyframes ring-pulse {
+  0%, 100% { transform: scale(1); opacity: .5; }
+  50%       { transform: scale(1.18); opacity: .18; }
+}
+.landing-faq-item.open { border-color: rgba(129,140,248,.30); }
+@keyframes orb-drift-a {
+  0%,100% { transform: translate3d(0px,   0px,  0) scale(1);    }
+  33%      { transform: translate3d(55px,  38px, 0) scale(1.06); }
+  66%      { transform: translate3d(-28px, 65px, 0) scale(0.96); }
+}
+@keyframes orb-drift-b {
+  0%,100% { transform: translate3d(0px,   0px,  0) scale(1);    }
+  40%      { transform: translate3d(-72px,-45px, 0) scale(1.08); }
+  70%      { transform: translate3d(38px, -72px, 0) scale(0.94); }
+}
+@keyframes orb-drift-c {
+  0%,100% { transform: translate3d(0px,  0px,  0) scale(1);    }
+  50%      { transform: translate3d(-52px,45px, 0) scale(1.12); }
+}
+
+/* ── Heading line 2: gradient + smaller size ── */
+.lp-h2-line2 { font-size: .72em; padding-bottom: .18em; }
+
+/* ── Gradient headline ── */
+@keyframes gradient-shift {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+.landing-gradient-text {
+  background: linear-gradient(135deg, #818cf8 0%, #a78bfa 30%, #c084fc 60%, #7557f6 100%);
+  background-size: 250% 250%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: gradient-shift 6s ease infinite;
+}
+
+/* ── Eyebrow pill ── */
+.landing-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 14px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  background: rgba(129,140,248,.10); border: 1px solid rgba(129,140,248,.22); color: var(--accent);
+}
+
+/* ── Primary CTA ── */
+.landing-btn-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 28px; border-radius: 12px; font-size: 14px; font-weight: 600;
+  color: #fff; background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  border: none; cursor: pointer; text-decoration: none;
+  transition: opacity .15s, box-shadow .15s, transform .1s;
+  box-shadow: 0 0 0 1px rgba(99,102,241,.3), 0 4px 20px rgba(99,102,241,.35);
+}
+.landing-btn-primary:hover {
+  opacity: .92;
+  box-shadow: 0 0 0 1px rgba(99,102,241,.4), 0 6px 28px rgba(99,102,241,.45);
+  transform: translateY(-1px);
+}
+.landing-btn-primary:active { transform: translateY(0); }
+
+/* ── Secondary CTA ── */
+.landing-btn-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 12px 28px; border-radius: 12px; font-size: 14px; font-weight: 600;
+  color: var(--text-secondary); background: transparent; border: 1px solid var(--border);
+  cursor: pointer; text-decoration: none;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.landing-btn-secondary:hover {
+  color: var(--text-primary); border-color: var(--border-hover); background: rgba(255,255,255,.04);
+}
+
+/* ── Feature card base ── */
+.landing-card {
+  background: var(--surface-card); border: 1px solid var(--border); border-radius: 16px;
+  transition: border-color .2s, box-shadow .2s;
+}
+.landing-card:hover {
+  border-color: rgba(129,140,248,.28);
+  box-shadow: 0 0 0 1px rgba(129,140,248,.10), 0 8px 32px rgba(99,102,241,.10);
+}
+
+/* ── Shimmer ── */
+@keyframes shimmer {
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
+}
+
+/* ── Scroll reveal ── */
+@keyframes reveal-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.reveal-hidden { opacity: 0; transform: translateY(20px); will-change: opacity, transform; }
+.reveal-visible { animation: reveal-up .6s cubic-bezier(.22,1,.36,1) both; }
+.reveal-d1 { animation-delay: .04s; }
+.reveal-d2 { animation-delay: .10s; }
+.reveal-d3 { animation-delay: .16s; }
+.reveal-d4 { animation-delay: .22s; }
+
+
+/* ── Preview glow ── */
+@keyframes preview-glow {
+  0%,100% { opacity: .50; }
+  50%      { opacity: .90; }
+}
+
+/* ── Step appear ── */
+@keyframes step-appear {
+  from { opacity: 0; transform: translateX(-6px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.animate-step-appear { animation: step-appear .25s ease forwards; }
+
+/* ── Scan line ── */
+@keyframes scan-line {
+  0%   { transform: translateY(-100%); opacity: 0; }
+  10%  { opacity: .6; }
+  90%  { opacity: .6; }
+  100% { transform: translateY(500%); opacity: 0; }
+}
+@keyframes cta-ring-pulse {
+  0%,100% { transform: translate(-50%,-50%) scale(1); opacity: .6; }
+  50%      { transform: translate(-50%,-50%) scale(1.08); opacity: .2; }
+}
+
+/* ── Stat strip ── */
+.landing-stat-strip {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  border: 1px solid rgba(255,255,255,.07); border-radius: 16px;
+  background: rgba(255,255,255,.025); backdrop-filter: blur(8px); overflow: hidden;
+}
+.landing-stat-item {
+  flex: 1; min-width: 100px; padding: 18px 20px; text-align: center;
+  border-right: 1px solid rgba(255,255,255,.06);
+}
+.landing-stat-item:last-child { border-right: none; }
+.landing-stat-value {
+  font-size: 26px; font-weight: 800; letter-spacing: -0.03em; line-height: 1;
+  background: linear-gradient(135deg, #fff 0%, rgba(255,255,255,.7) 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.landing-stat-label {
+  font-size: 11px; font-weight: 500; color: rgba(255,255,255,.38); margin-top: 4px; letter-spacing: .02em;
+}
+
+/* ── Hero preview frame ── */
+.hero-preview-frame { position: relative; }
+.hero-preview-frame::before {
+  content: ""; position: absolute; inset: -1px; border-radius: 1.2rem;
+  background: linear-gradient(135deg, rgba(99,102,241,.22) 0%, rgba(139,92,246,.12) 50%, rgba(79,142,247,.18) 100%);
+  z-index: -1; filter: blur(1px); pointer-events: none;
+}
+
+@media (min-width: 768px) {
+  .bi-arrow { flex-direction: row; padding: 0 8px; }
+  .bi-arrow-line { width: 32px; height: 1px; background: linear-gradient(90deg, transparent, rgba(129,140,248,.30), transparent); }
+  .bi-arrow-head { transform: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   REDUCED MOTION — single consolidated block
+   Disables ALL landing animations for users who prefer reduced motion.
+═══════════════════════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  /* Reveal */
+  .reveal-hidden { opacity: 1 !important; transform: none !important; will-change: auto; }
+  .reveal-visible { animation: none; }
+
+  /* Gradient text — static */
+  .landing-gradient-text { animation: none; }
+
+  /* Aurora / orbs */
+  .landing-orb { animation: none !important; }
+
+  /* Capability orbit */
+  .capability-orbit * { animation: none !important; transition: none !important; }
+
+  /* Integrations */
+  .integrations-center-ring { animation: none; }
+
+  /* Glow border */
+  .glow-border { animation: none; transform: none; }
+
+  /* Marquee */
+  .marquee-track { animation: none; }
+
+  /* CTA / depth */
+  .cta-glow-ring { animation: none; }
+
+  /* Preview */
+  .landing-preview-glow { animation: none; }
+  .preview-skeleton { animation: none; }
+
+  /* BI hover */
+  .bi-node:hover { transform: none; }
+
+  /* Hover lifts */
+  .landing-feature-card:hover { transform: none; }
+  .hiw-card:hover { transform: none; }
+  .landing-integration-card:hover { transform: none; }
+  .landing-btn-primary:hover { transform: none; }
+}
+
+/* dynamic-class helpers */
+.reveal-d5 { animation-delay: .28s; }
+.reveal-d6 { animation-delay: .34s; }

@@ -10,9 +10,32 @@ import {
   renameSessionTitle,
   deleteSession as apiDeleteSession,
 } from "@/lib/api";
+import type { HistoryResponse } from "@/lib/api";
 import type { Message, ChatSession, ChatStreamEvent, DocumentChoice, ActivityItem, DiscoveredSource, VerificationResult } from "@/types/chat";
 import { pushNotification } from "@/hooks/useNotifications";
 import { useSessionStore } from "@/store/sessionStore";
+
+/** Newest messages fetched per request; older ones are paged in on demand. */
+const HISTORY_PAGE_SIZE = 100;
+
+interface HistoryPageInfo {
+  raw: unknown[];
+  hasMore: boolean;
+  nextBeforeId: number | null;
+}
+
+function extractHistoryPage(data: HistoryResponse | undefined): HistoryPageInfo {
+  const source = Array.isArray(data?.messages) ? data : data?.response;
+  const rawList = source?.messages;
+  const raw: unknown[] = Array.isArray(rawList) ? rawList : [];
+  const nextBeforeId = typeof source?.next_before_id === "number" ? source.next_before_id : null;
+  return { raw, hasMore: source?.has_more === true && nextBeforeId !== null, nextBeforeId };
+}
+
+function rawMessageId(item: unknown): number | null {
+  const id = (item as { id?: unknown } | null)?.id;
+  return typeof id === "number" && Number.isFinite(id) ? id : null;
+}
 
 export function useChat(
   userId: string,
@@ -60,16 +83,44 @@ export function useChat(
   useEffect(() => { activeSessionIdRef.current = activeSessionId; }, [activeSessionId]);
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
+  // Server-side paging: raw history items already fetched (by message id) and the cursor
+  // for the next older page. Items are only ever added, so a refetch of the newest page
+  // after a turn can never drop older pages the user already loaded.
+  const historyStoreRef = useRef<Map<number, unknown>>(new Map());
+  const historyCursorRef = useRef<{ hasMore: boolean; beforeId: number | null }>({ hasMore: false, beforeId: null });
+  const loadingEarlierRef = useRef(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
+
   // Clear messages immediately when session changes so stale content never shows
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset messages when the session changes
     setMessages([]);
     setError(null);
+    historyStoreRef.current = new Map();
+    historyCursorRef.current = { hasMore: false, beforeId: null };
+    loadingEarlierRef.current = false;
+    setHasMoreHistory(false);
+    setIsLoadingEarlier(false);
   }, [activeSessionId]);
+
+  // Merge a fetched page into the store and return everything known, oldest first. Pages
+  // whose items lack ids cannot be merged safely: they replace the store (old behaviour).
+  const mergeHistory = useCallback((raw: unknown[]): unknown[] => {
+    const store = historyStoreRef.current;
+    const ids = raw.map(rawMessageId);
+    if (ids.every((id) => id !== null)) {
+      raw.forEach((item, index) => store.set(ids[index] as number, item));
+      return Array.from(store.entries()).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+    }
+    store.clear();
+    return raw;
+  }, []);
 
   // TanStack Query owns history fetching — no manual useEffect, no loading state, no race guards
   const historyQuery = useQuery({
     queryKey: ["history", activeSessionId],
-    queryFn: () => fetchHistory(activeSessionId),
+    queryFn: () => fetchHistory(activeSessionId, { limit: HISTORY_PAGE_SIZE }),
     enabled: !!activeSessionId,
     staleTime: Infinity, // history is only invalidated explicitly after sendMessage
   });
@@ -81,16 +132,20 @@ export function useChat(
   // Derive messages from query data — auto-title side effect runs here
   useEffect(() => {
     if (!historyQuery.data || !activeSessionId) return;
-    const data = historyQuery.data;
-    const rawMessages = Array.isArray(data?.messages)
-      ? data.messages
-      : Array.isArray(data?.response?.messages)
-        ? data.response.messages
-        : [];
+    const page = extractHistoryPage(historyQuery.data);
+    const isFirstPage = historyStoreRef.current.size === 0;
+    const rawMessages = mergeHistory(page.raw);
+    if (isFirstPage) {
+      // The cursor always points at the OLDEST known message; later refetches of the
+      // newest page must not move it.
+      historyCursorRef.current = { hasMore: page.hasMore, beforeId: page.nextBeforeId };
+      setHasMoreHistory(page.hasMore);
+    }
     const msgs: Message[] = rawMessages
       .map((item: unknown) => normalizeHistoryMessage(item))
       .filter((item): item is Omit<Message, "id"> => item !== null)
       .map((item) => ({ ...item, id: generateId() }));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- populate messages when history loads
     setMessages(msgs);
 
     // Auto-title from first user message if still "New chat"
@@ -107,6 +162,40 @@ export function useChat(
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyQuery.data, activeSessionId]);
+
+  // Fetch the next older page and PREPEND it (live/streaming messages are left untouched).
+  // Resolves to how many messages were added.
+  const loadEarlierHistory = useCallback(async (): Promise<number> => {
+    const sid = activeSessionIdRef.current;
+    const cursor = historyCursorRef.current;
+    if (!sid || !cursor.hasMore || cursor.beforeId === null || loadingEarlierRef.current) return 0;
+    loadingEarlierRef.current = true;
+    setIsLoadingEarlier(true);
+    try {
+      const data = await fetchHistory(sid, { limit: HISTORY_PAGE_SIZE, beforeId: cursor.beforeId });
+      if (activeSessionIdRef.current !== sid) return 0; // the user switched chats meanwhile
+      const page = extractHistoryPage(data);
+      const store = historyStoreRef.current;
+      const fresh = page.raw.filter((item) => {
+        const id = rawMessageId(item);
+        return id === null || !store.has(id);
+      });
+      mergeHistory(page.raw);
+      historyCursorRef.current = { hasMore: page.hasMore, beforeId: page.nextBeforeId };
+      setHasMoreHistory(page.hasMore);
+      const older: Message[] = fresh
+        .map((item: unknown) => normalizeHistoryMessage(item))
+        .filter((item): item is Omit<Message, "id"> => item !== null)
+        .map((item) => ({ ...item, id: generateId() }));
+      if (older.length > 0) setMessages((prev) => [...older, ...prev]);
+      return older.length;
+    } catch {
+      return 0;
+    } finally {
+      loadingEarlierRef.current = false;
+      setIsLoadingEarlier(false);
+    }
+  }, [mergeHistory]);
 
   const startNewChat = useCallback(async () => {
     if (creatingSessionRef.current) return;
@@ -258,6 +347,10 @@ export function useChat(
             if (prev.some((s) => s.source_id === src.source_id)) return m;
             return { ...m, sources: [...prev, src] };
           });
+        } else if (event.type === "approval_required") {
+          updateAssistant((m) => ({ ...m, data: { ...m.data, approvals: event.data.items } }));
+        } else if (event.type === "approval_result") {
+          updateAssistant((m) => ({ ...m, data: { ...m.data, decisions: event.data.decisions } }));
         } else if (event.type === "status") {
           updateAssistant((m) => ({ ...m, status: String(event.data.message ?? "Working...") }));
         } else if (event.type === "token") {
@@ -343,7 +436,8 @@ export function useChat(
     setError(null);
     const msgs = messagesRef.current;
     const lastUser = [...msgs].reverse().find((m) => m.role === "user");
-    if (!lastUser) return;
+    // Never replay a button click as typed text.
+    if (!lastUser || lastUser.type === "action") return;
     const lastUserIndex = msgs.findLastIndex((m) => m.role === "user");
     setMessages((prev) => prev.slice(0, lastUserIndex + 1));
     regenerateModeRef.current = true;
@@ -362,6 +456,9 @@ export function useChat(
     error,
     historyError,
     retryHistory,
+    hasMoreHistory,
+    isLoadingEarlier,
+    loadEarlierHistory,
     sendMessage,
     sendDocumentAction,
     startNewChat,

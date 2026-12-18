@@ -14,6 +14,8 @@ export default function SignupPage() {
     const params = new URLSearchParams(window.location.search);
     const token = params.get("invite_token")?.trim();
     if (token) {
+      // Read once from the URL after mount (not during render, to avoid a hydration mismatch).
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setInviteToken(token);
       // Keep the one-time secret out of browser history and subsequent referrers.
       params.delete("invite_token");

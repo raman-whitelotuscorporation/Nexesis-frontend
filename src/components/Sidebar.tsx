@@ -2,9 +2,12 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { BRAND } from "@/lib/brand";
 import { usePathname, useRouter } from "next/navigation";
 import { getInitials, formatRelativeTime } from "@/lib/utils";
 import { useClickOutside } from "@/hooks/useClickOutside";
+import { useShellStore, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from "@/store/shellStore";
+import type { SidebarMode } from "@/store/shellStore";
 import type { ChatSession, User } from "@/types/chat";
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -34,20 +37,21 @@ const NAV_ITEMS = [
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 // ── Context Menu ──────────────────────────────────────────────────────────────
-function ContextMenu({ x, y, sessionId, onClose, onRename, onDelete }: {
-  x: number; y: number; sessionId: string;
+function ContextMenu({ anchorRect, sessionId, onClose, onRename, onDelete }: {
+  anchorRect: DOMRect; sessionId: string;
   onClose: () => void; onRename: (id: string) => void; onDelete: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useClickOutside(ref, onClose);
 
-  const W = 160, H = 110;
-  const cx = Math.min(x, window.innerWidth - W - 8);
-  const cy = Math.min(y, window.innerHeight - H - 8);
+  const W = 148;
+  const left = Math.max(4, anchorRect.left - W + anchorRect.width);
+  const spaceBelow = window.innerHeight - anchorRect.bottom;
+  const top = spaceBelow > 80 ? anchorRect.bottom + 4 : anchorRect.top - 80;
 
   return (
     <div ref={ref}
-      style={{ position: "fixed", top: cy, left: cx, zIndex: 9999, width: W }}
+      style={{ position: "fixed", top, left, zIndex: 9999, width: W }}
       className="panel rounded-xl shadow-xl py-1 overflow-hidden animate-fade-in"
     >
       {[
@@ -72,14 +76,20 @@ function SessionItem({ session, isActive, onSwitch, onDelete, onRename, isRenami
   onRename: (id: string, title: string) => void;
   isRenaming: boolean; onStartRename: (id: string) => void; onCancelRename: () => void;
 }) {
-  const router = useRouter();
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null);
   const [renameVal, setRenameVal] = useState(session.title);
   const renameRef = useRef<HTMLInputElement>(null);
 
+  const streamingSessionId = useShellStore((s) => s.streamingSessionId);
+  const isThisStreaming = streamingSessionId === session.sessionId;
+
+  // Auto-close context menu if streaming starts for this session
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- close the menu when streaming starts
+  useEffect(() => { if (isThisStreaming) setMenuAnchor(null); }, [isThisStreaming]);
+
   useEffect(() => {
-    if (isRenaming) { // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRenameVal(session.title); setTimeout(() => renameRef.current?.select(), 50); }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- seed rename input when rename mode starts
+    if (isRenaming) { setRenameVal(session.title); setTimeout(() => renameRef.current?.select(), 50); }
   }, [isRenaming, session.title]);
 
   function submitRename() {
@@ -97,8 +107,18 @@ function SessionItem({ session, isActive, onSwitch, onDelete, onRename, isRenami
       <div
         className={`group relative flex items-center gap-2 px-2.5 py-1.5 cursor-pointer select-none session-item transition-colors ${isActive ? "active" : ""}`}
         onClick={handleClick}
+        title={isThisStreaming ? "AI is responding…" : undefined}
       >
-        <span className="shrink-0 opacity-40">{IC.chatSmall}</span>
+        {/* Left icon — spinner while streaming, chat icon otherwise */}
+        <span className="shrink-0" style={{ opacity: isThisStreaming ? 0.7 : 0.4 }}>
+          {isThisStreaming ? (
+            <svg className="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2.5" strokeOpacity="0.25" />
+              <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+            </svg>
+          ) : IC.chatSmall}
+        </span>
+
         {isRenaming ? (
           <input ref={renameRef} value={renameVal}
             onChange={(e) => setRenameVal(e.target.value)}
@@ -113,25 +133,31 @@ function SessionItem({ session, isActive, onSwitch, onDelete, onRename, isRenami
             {session.title || "New chat"}
           </span>
         )}
+
         {!isRenaming && (
           <div className="shrink-0 flex items-center justify-end" style={{ minWidth: 28 }}>
-            {/* time — visible at rest */}
-            <span className="text-[10px] group-hover:opacity-0 transition-opacity leading-none"
-              style={{ color: "var(--text-muted)" }}>
-              {formatRelativeTime(session.createdAt)}
-            </span>
-            {/* dots — overlaid on hover */}
-            <button
-              onClick={(e) => { e.stopPropagation(); setMenuPos({ x: e.clientX, y: e.clientY }); }}
-              className="absolute right-2 opacity-0 group-hover:opacity-100 p-0.5 rounded transition-opacity icon-btn"
-              title="Options"
-            >{IC.dots}</button>
+            {/* Timestamp — hidden while streaming */}
+            {!isThisStreaming && (
+              <span className="text-[10px] group-hover:opacity-0 transition-opacity leading-none"
+                style={{ color: "var(--text-muted)" }}>
+                {formatRelativeTime(session.createdAt)}
+              </span>
+            )}
+            {/* Dots — hidden while streaming */}
+            {!isThisStreaming && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setMenuAnchor((e.currentTarget as HTMLButtonElement).getBoundingClientRect()); }}
+                className="absolute right-2 opacity-0 group-hover:opacity-100 p-0.5 rounded transition-opacity icon-btn"
+                title="Options"
+              >{IC.dots}</button>
+            )}
           </div>
         )}
       </div>
-      {menuPos && (
-        <ContextMenu x={menuPos.x} y={menuPos.y} sessionId={session.sessionId}
-          onClose={() => setMenuPos(null)} onRename={onStartRename} onDelete={onDelete} />
+
+      {menuAnchor && (
+        <ContextMenu anchorRect={menuAnchor} sessionId={session.sessionId}
+          onClose={() => setMenuAnchor(null)} onRename={onStartRename} onDelete={onDelete} />
       )}
     </>
   );
@@ -186,6 +212,8 @@ function SearchOverlay({ sessions, onSelect, onNavigate, onClose }: {
 
 // ── Main Sidebar ──────────────────────────────────────────────────────────────
 
+// ── Rail + Hover-to-peek ──────────────────────────────────────────────────────────
+// ── Group sessions ──────────────────────────────────────────────────────────────
 function groupSessions(list: ChatSession[]) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -208,7 +236,10 @@ export type SidebarProps = {
   onNewChat: () => void; onSwitch: (id: string) => void;
   onDelete: (id: string) => void; onRename: (id: string, title: string) => void;
   onOpenKB: () => void; onOpenPlugins: () => void;
-  isOpen: boolean; onToggle: () => void;
+  sidebarMode: SidebarMode;
+  isMobileOpen: boolean;
+  onToggle: () => void;
+  onMobileClose: () => void;
   user: User; onLogout: () => void;
   searchQuery?: string;
   isLoadingSessions?: boolean;
@@ -216,13 +247,51 @@ export type SidebarProps = {
 
 export default function Sidebar({
   sessions, activeSessionId, onNewChat, onSwitch, onDelete, onRename,
-  onOpenKB, onOpenPlugins, isOpen, onToggle, user, onLogout, searchQuery = "",
-  isLoadingSessions = false,
+  onOpenKB, onOpenPlugins, sidebarMode, isMobileOpen, onToggle, onMobileClose,
+  user, onLogout, searchQuery = "", isLoadingSessions = false,
 }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
+
+  const sidebarWidth = useShellStore((s) => s.sidebarWidth);
+  const setSidebarWidth = useShellStore((s) => s.setSidebarWidth);
+  const isDragging = useRef(false);
+  const dragStartX = useRef(0);
+  const dragStartWidth = useRef(0);
+
+  const isRail = sidebarMode === "rail";
+
+  const onDragStart = useCallback((e: React.MouseEvent) => {
+    if (window.innerWidth < 768 || isRail) return;
+    isDragging.current = true;
+    dragStartX.current = e.clientX;
+    dragStartWidth.current = sidebarWidth;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+  }, [sidebarWidth, isRail]);
+
+  useEffect(() => {
+    function onMouseMove(e: MouseEvent) {
+      if (!isDragging.current) return;
+      const delta = e.clientX - dragStartX.current;
+      const next = Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, dragStartWidth.current + delta));
+      setSidebarWidth(next);
+    }
+    function onMouseUp() {
+      if (!isDragging.current) return;
+      isDragging.current = false;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    }
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [setSidebarWidth]);
 
   const handleStartRename = useCallback((id: string) => setRenamingId(id), []);
   const handleCancelRename = useCallback(() => setRenamingId(null), []);
@@ -232,27 +301,69 @@ export default function Sidebar({
 
   const activeNav = pathname === "/plugins" ? "integrations" : pathname === "/settings" ? "settings" : pathname === "/team" ? "team" : pathname.startsWith("/app") ? "chat" : "chat";
 
+  const currentWidth = isRail ? 48 : sidebarWidth;
+
   return (
     <>
       {/* Mobile overlay */}
-      {isOpen && (
+      {isMobileOpen && (
         <div className="fixed inset-0 z-30 md:hidden"
           style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(4px)" }}
-          onClick={onToggle} />
+          onClick={onMobileClose} />
       )}
 
       <aside
-        className="fixed md:relative z-40 h-full flex flex-col sidebar transition-[width] duration-300 ease-in-out shrink-0 overflow-hidden"
-        style={{ width: isOpen ? "var(--sidebar-width)" : 0, willChange: "width" }}
+        className="fixed md:relative z-40 h-full flex flex-col sidebar shrink-0 overflow-hidden"
+        style={{
+          width: currentWidth,
+          // eslint-disable-next-line react-hooks/refs -- drag state read for the width transition
+          transition: isDragging.current ? "none" : "width 0.28s cubic-bezier(0.4,0,0.2,1)",
+          willChange: "width",
+          transform: `translateX(${isMobileOpen || typeof window === "undefined" || window.innerWidth >= 768 ? 0 : -currentWidth}px)`,
+        }}
       >
-        <div className="flex flex-col h-full" style={{ width: "var(--sidebar-width)" }}>
+        {/* Rail icon strip */}
+        <div className="absolute inset-0 flex flex-col items-center py-3 gap-1 z-10"
+          style={{ opacity: isRail ? 1 : 0, pointerEvents: isRail ? "auto" : "none", transition: "opacity 0.15s ease" }}
+        >
+          <button onClick={onToggle} className="icon-btn p-1.5 mb-1" title="Expand sidebar">
+            <Image src={BRAND.logo} alt={BRAND.name} width={28} height={28} className="rounded-md" />
+          </button>
+          <button onClick={onNewChat} className="icon-btn p-2" title="New chat">{IC.plus}</button>
+          <div className="w-6 h-px my-1" style={{ background: "var(--border)" }} />
+          {NAV_ITEMS.map((item) => {
+            const isActive = item.id === activeNav;
+            const href = item.id === "integrations" ? "/plugins" : item.id === "settings" ? "/settings" : item.id === "team" ? "/team" : "/app";
+            if (item.soon) return (
+              <div key={item.id} className="icon-btn p-2 opacity-40 cursor-not-allowed" title={item.label}>{item.icon}</div>
+            );
+            return (
+              <Link key={item.id} href={href} className="icon-btn p-2 rounded-lg"
+                style={isActive ? { color: "var(--nav-active-text)", background: "var(--nav-active-bg)" } : {}}
+                title={item.label}>{item.icon}</Link>
+            );
+          })}
+          <div className="flex-1" />
+          <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-[10px] font-bold"
+            style={{ background: "linear-gradient(135deg, #6366f1, #8b5cf6)" }} title={user.display_name}>
+            {getInitials(user.display_name)}
+          </div>
+        </div>
+
+        {/* Full sidebar content */}
+        <div className="flex flex-col h-full relative"
+          style={{ width: sidebarWidth, opacity: isRail ? 0 : 1, pointerEvents: isRail ? "none" : "auto", transition: "opacity 0.15s ease" }}
+        >
+          {!isRail && (
+            <div className="sidebar-resize-handle hidden md:flex" onMouseDown={onDragStart} />
+          )}
 
           {/* ── Brand header ── */}
-          <div className="flex items-center px-4 pt-5 pb-4 shrink-0">
+          <div className="flex items-center justify-between px-4 pt-5 pb-4 shrink-0">
             <div className="flex items-center gap-2.5">
-              <Image src="/logo.png" alt="Whitelotus AI" width={28} height={28} className="rounded-lg" />
-              <span className="text-sm font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
-                Whitelotus AI
+              <Image src={BRAND.logo} alt={BRAND.name} width={32} height={32} className="rounded-lg" />
+              <span className="text-sm font-bold tracking-tight" style={{ color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
+                {BRAND.name}
               </span>
             </div>
           </div>
@@ -331,9 +442,19 @@ export default function Sidebar({
 
           {/* ── Recent chats ── */}
           <div className="flex-1 overflow-y-auto px-2 min-h-0">
-            <div className="flex items-center justify-end px-2 mb-1.5">
-              <button onClick={() => setSearchOpen(true)} className="icon-btn p-1" title="Search">
+            {/* Search bar */}
+            <div className="px-1 mb-2">
+              <button
+                onClick={() => setSearchOpen(true)}
+                className="flex items-center gap-2 w-full px-3 py-2 rounded-xl text-xs transition-all"
+                style={{ background: "var(--surface-hover)", color: "var(--text-muted)", border: "1px solid transparent" }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border)"; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-secondary)"; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
+                title="Search conversations (⌘K)"
+              >
                 {IC.search}
+                <span>Search conversations</span>
+                <kbd className="ml-auto text-[9px] px-1 py-0.5 rounded" style={{ border: "1px solid var(--border)", color: "var(--text-muted)" }}>⌘K</kbd>
               </button>
             </div>
             <div className="space-y-0.5">
@@ -374,28 +495,22 @@ export default function Sidebar({
                     </svg>
                   </div>
                   <div>
-                    <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No chats yet</p>
+                    <p className="text-xs font-semibold mb-1" style={{ color: "var(--text-primary)" }}>No conversations yet</p>
                     <p className="text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>Start a conversation to see it here</p>
                   </div>
                   <button onClick={onNewChat}
                     className="hover-surface text-[11px] font-semibold px-3 py-1.5 rounded-lg"
                     style={{ background: "rgba(99,102,241,0.10)", color: "var(--accent)", border: "1px solid rgba(99,102,241,0.20)" }}
                   >
-                    Start first chat
+                    Start a conversation
                   </button>
                 </div>
               ) : (
                 groupSessions(sessions).map((group) => (
                   <div key={group.label} className="mb-1">
-                    <div className="flex items-center gap-2 px-2 pt-3 pb-1">
-                      <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-                      <span className="text-[9px] font-semibold uppercase tracking-widest shrink-0"
+                    <div className="px-2 pt-3 pb-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-widest"
                         style={{ color: "var(--text-muted)" }}>{group.label}</span>
-                      <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0"
-                        style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>
-                        {group.items.length}
-                      </span>
-                      <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
                     </div>
                     {group.items.map((s) => (
                       <SessionItem
@@ -435,7 +550,7 @@ export default function Sidebar({
               </button>
             </div>
           </div>
-        </div>
+        </div> {/* end full sidebar content */}
       </aside>
 
       {searchOpen && (

@@ -259,7 +259,7 @@ function SecurityTab({ onChangePassword }: {
         </form>
       </Section>
 
-      <Section title="Active sessions">
+      <Section title="Current session">
         <div className="flex items-center justify-between py-1">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center"
@@ -429,9 +429,9 @@ function NotificationsTab({ userId }: { userId: string }) {
           color: "var(--status-warn-text)",
         }}
       >
-        These preferences are saved locally in this browser only. No notification emails are currently sent by the application.
+        Notification delivery is not currently available. Notification preferences cannot be applied yet. Settings are saved locally in this browser.
       </div>
-      <Section title="In-app notification preferences">
+      <Section title="Notification preferences (coming soon)">
         <div className="space-y-1">
           {items.map((item, i) => (
             <div key={item.key}
@@ -443,11 +443,11 @@ function NotificationsTab({ userId }: { userId: string }) {
               </div>
               <button
                 role="switch"
-                aria-checked={prefs[item.key]}
+                aria-checked={false}
                 aria-label={item.label}
-                onClick={() => toggle(item.key)}
-                className="relative shrink-0 rounded-full transition-colors"
-                style={{ width: 40, height: 22, background: prefs[item.key] ? "var(--accent)" : "var(--border-hover)" }}>
+                disabled
+                className="relative shrink-0 rounded-full transition-colors opacity-50 cursor-not-allowed"
+                style={{ width: 40, height: 22, background: "var(--border-hover)" }}>
                 <span
                   className="absolute top-0.5 rounded-full bg-white shadow transition-transform"
                   style={{ width: 18, height: 18, left: 2, transform: prefs[item.key] ? "translateX(18px)" : "translateX(0)" }} />

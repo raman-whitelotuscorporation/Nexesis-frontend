@@ -87,7 +87,7 @@ function ConnectModal({ plugin, onClose, onConnected }: {
               <button onClick={handleConfirmConnected}
                 className="w-full py-3 px-4 rounded-full text-sm font-semibold transition-colors text-white"
                 style={{ background: "var(--accent)" }}>
-                Connected — continue to Whitelotus AI
+                Connected — continue to Nexesis
               </button>
               <button onClick={() => setStep("prompt")}
                 className="w-full py-2.5 px-4 text-sm transition-colors"
@@ -124,7 +124,7 @@ function ConnectModal({ plugin, onClose, onConnected }: {
               </div>
 
               <h2 className="text-white font-bold text-xl text-center">
-                Add {plugin.name} to Whitelotus AI
+                Add {plugin.name} to Nexesis
               </h2>
               <p className="text-white/75 text-sm text-center mt-1">{plugin.description}</p>
             </div>
@@ -148,15 +148,15 @@ function ConnectModal({ plugin, onClose, onConnected }: {
               <div className="pt-3 space-y-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
                 <p>
                   <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>You&apos;re in control.</span>{" "}
-                  Whitelotus AI respects your data preferences and is limited to permissions you&apos;ve explicitly set.
+                  When you connect an integration, you grant the permissions requested by that service. Review the authorization details before completing the connection.
                 </p>
                 <p>
-                  <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>Apps may introduce elevated risk.</span>{" "}
-                  Whitelotus AI is built to protect your data, but third-party integrations may attempt to access your data.
+                  <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>Third-party access.</span>{" "}
+                  Nexesis uses your authorization to query this tool on your behalf. Access is limited to the OAuth scopes you approve.
                 </p>
                 <p>
-                  <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>Data shared with this app.</span>{" "}
-                  By adding this app, you allow it to access basic information and a summary of your recent context and intent.
+                  <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>Write and destructive actions.</span>{" "}
+                  Some operations modify or delete data. These require your explicit confirmation before they are executed.
                 </p>
               </div>
             </div>
@@ -242,10 +242,10 @@ function PluginCard({ plugin, connected, status, onAdd, onUninstall, onChat, onC
 
   const statusBadge = (() => {
     if (!plugin.live) return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(99,102,241,0.10)", color: "var(--accent)", border: "1px solid rgba(99,102,241,0.20)" }}>Soon</span>;
-    if (effectiveStatus === "connected") return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(16,185,129,0.10)", color: "#10b981", border: "1px solid rgba(16,185,129,0.20)" }}>Live</span>;
+    if (effectiveStatus === "connected") return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(16,185,129,0.10)", color: "#10b981", border: "1px solid rgba(16,185,129,0.20)" }}>Connected</span>;
     if (effectiveStatus === "temporarily_unavailable") return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(245,158,11,0.10)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.20)" }}>Unavailable</span>;
     if (effectiveStatus === "reauthorization_required") return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(245,158,11,0.10)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.20)" }}>Reconnect</span>;
-    if (effectiveStatus === "configuration_error") return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(239,68,68,0.10)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.20)" }}>Config error</span>;
+    if (effectiveStatus === "configuration_error") return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(239,68,68,0.10)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.20)" }}>Configuration error</span>;
     return <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full shrink-0" style={{ background: "rgba(99,102,241,0.10)", color: "var(--accent)", border: "1px solid rgba(99,102,241,0.20)" }}>Connect</span>;
   })();
 
@@ -291,7 +291,7 @@ function PluginCard({ plugin, connected, status, onAdd, onUninstall, onChat, onC
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-4 h-4 shrink-0">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
-                Chat
+                Chat with {plugin.name}
               </button>
               {plugin.id === "jira" && onChangeJiraWorkspace && (
                 <button
@@ -380,7 +380,7 @@ export function PluginsContent({
       await disconnectPlugin(id);
       dispatchAppEvent("plugin:uninstall", id);
       const plugin = PLUGINS.find((p) => p.id === id);
-      pushNotification("warning", "Plugin disconnected", `${plugin?.name ?? id} has been uninstalled.`);
+      pushNotification("warning", "Integration disconnected", `${plugin?.name ?? id} has been uninstalled.`);
     } catch {
       const plugin = PLUGINS.find((p) => p.id === id);
       pushNotification("error", "Disconnect failed", `Could not disconnect ${plugin?.name ?? id}. Please try again.`);
@@ -396,7 +396,7 @@ export function PluginsContent({
     if (!OAUTH_PROVIDERS.has(id)) connectPlugin(id).catch(() => {});
     onConnected(id);
     const plugin = PLUGINS.find((p) => p.id === id);
-    pushNotification("success", "Plugin connected", `${plugin?.name ?? id} is now connected and ready to use.`);
+    pushNotification("success", "Integration connected", `${plugin?.name ?? id} is now connected and ready to use.`);
   }
 
   const filtered = PLUGINS.filter((p) => {
@@ -428,7 +428,7 @@ export function PluginsContent({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search plugins…"
+            placeholder="Search integrations…"
             className="w-full pl-9 pr-4 py-2 rounded-xl text-sm outline-none transition-colors"
             style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
           />
@@ -459,7 +459,7 @@ export function PluginsContent({
           {search.trim() || category !== "All" ? (
             filtered.length === 0 ? (
               <p className="text-sm text-center py-12" style={{ color: "var(--text-muted)" }}>
-                {category === "Connected" ? "No plugins connected yet" : "No plugins found"}
+                {category === "Connected" ? "No integrations connected yet" : "No integrations found"}
               </p>
             ) : (
               filtered.map((p, i) => (

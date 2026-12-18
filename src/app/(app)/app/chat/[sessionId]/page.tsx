@@ -20,6 +20,7 @@ import { useDocuments } from "@/hooks/useDocuments";
 import { pushNotification } from "@/hooks/useNotifications";
 import { ingestFile } from "@/lib/api";
 import { dispatchAppEvent, listenAppEvent } from "@/lib/events";
+import { useQueryClient } from "@tanstack/react-query";
 
 export default function ChatPage() {
   const router = useRouter();
@@ -33,8 +34,8 @@ export default function ChatPage() {
   const clearChatCallbacks = useShellStore((s) => s.clearChatCallbacks);
   const setConnectedPlugins = useShellStore((s) => s.setConnectedPlugins);
   const setKbDocs           = useShellStore((s) => s.setKbDocs);
+  const setStreamingSessionId = useShellStore((s) => s.setStreamingSessionId);
 
-  // Sync URL session ID into the store
   useEffect(() => {
     if (initialSessionId) storeSetActive(initialSessionId);
   }, [initialSessionId, storeSetActive]);
@@ -45,7 +46,7 @@ export default function ChatPage() {
 
   const {
     messages, sessionId, isStreaming, isLoadingHistory, error,
-    historyError, retryHistory,
+    historyError, retryHistory, hasMoreHistory, isLoadingEarlier, loadEarlierHistory,
     sendMessage, sendDocumentAction, startNewChat, stopStreaming, regenerate,
   } = useChat(
     user?.user_id ?? "",
@@ -66,20 +67,27 @@ export default function ChatPage() {
   const handleClosePlugins = useCallback(() => setPluginsOpen(false), []);
   const handleCloseKB      = useCallback(() => { setKbOpenTab(null); refreshDocs(); }, [refreshDocs]);
 
-  // Register chat-specific callbacks into the shell so the persistent Sidebar
-  // and RightPanel (in chat/layout.tsx) can access them without prop drilling.
   useEffect(() => {
     setChatCallbacks(handleOpenKBDocs, handleOpenPlugins, sendMessage, searchInputRef);
     return () => clearChatCallbacks();
   }, [setChatCallbacks, clearChatCallbacks, handleOpenKBDocs, handleOpenPlugins, sendMessage, searchInputRef]);
 
-  // Keep RightPanel data in shellStore in sync with live values.
   useEffect(() => { setConnectedPlugins(connectedPlugins); }, [connectedPlugins, setConnectedPlugins]);
   useEffect(() => { setKbDocs(kbDocs); }, [kbDocs, setKbDocs]);
+  useEffect(() => {
+    setStreamingSessionId(isStreaming ? (sessionId || null) : null);
+  }, [isStreaming, sessionId, setStreamingSessionId]);
+
+  // Resolve current session title for the header
+  const qc = useQueryClient();
+  const userId = user?.user_id ?? "";
+  const rawSessions = qc.getQueryData<Array<{ session_id: string; title: string; updated_at: string }>>(["sessions", userId]) ?? [];
+  const activeSessionId = useSessionStore((s) => s.activeSessionId);
+  const sessionTitle = rawSessions.find((s) => s.session_id === activeSessionId)?.title ?? "";
 
   const lastAssistantIdx = useMemo(
     () => messages.findLastIndex((m) => m.role === "assistant"),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
     [messages.length, messages[messages.length - 1]?.id]
   );
   const showTyping = useMemo(() => {
@@ -95,7 +103,7 @@ export default function ChatPage() {
     try {
       pushNotification("info", "Uploading", `Uploading ${file.name}…`);
       await ingestFile(file);
-      pushNotification("success", "File uploaded", `${file.name} added to knowledge base`);
+      pushNotification("success", "File uploaded", `${file.name} added to your knowledge base.`);
       refreshDocs();
     } catch (err) {
       pushNotification("error", "Upload failed", err instanceof Error ? err.message : "Upload failed");
@@ -106,10 +114,17 @@ export default function ChatPage() {
     addConnectedPlugin(id);
   }, [addConnectedPlugin]);
 
-  const handleLoadMore = useCallback(
-    () => setVisibleCount((c) => Math.min(c + 20, messages.length)),
-    [messages.length, setVisibleCount]
-  );
+  const handleLoadMore = useCallback(async () => {
+    // Reveal messages already in the browser first; only then page older ones in from the server.
+    if (messages.length > visibleCount) {
+      setVisibleCount((c) => Math.min(c + 20, messages.length));
+      return;
+    }
+    if (hasMoreHistory) {
+      const added = await loadEarlierHistory();
+      if (added > 0) setVisibleCount((c) => c + added);
+    }
+  }, [messages.length, visibleCount, hasMoreHistory, loadEarlierHistory, setVisibleCount]);
   const handleEdit = useCallback((content: string) => {
     dispatchAppEvent("chat:inject", content);
   }, []);
@@ -141,9 +156,69 @@ export default function ChatPage() {
   if (authState === "loading") return <AppLoadingScreen />;
   if (!user) return null;
 
-  return (
-    <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+  const connectedCount = connectedPlugins.size;
 
+  return (
+    <div className="flex flex-col flex-1 min-w-0 ">
+
+      {/* ── Conversation header ── */}
+      {!isEmpty && (
+        <div
+          className="conv-header flex items-center justify-between px-5 py-3 shrink-0"
+          style={{ minHeight: 52 }}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <h1
+              className="text-sm font-semibold truncate"
+              style={{ color: "var(--text-primary)", maxWidth: 320 }}
+              title={sessionTitle}
+            >
+              {sessionTitle && sessionTitle !== "New chat" ? sessionTitle : "New conversation"}
+            </h1>
+            {isStreaming && (
+              <span
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full shrink-0"
+                style={{ background: "rgba(99,102,241,0.08)", color: "var(--accent-text)", border: "1px solid rgba(99,102,241,0.15)" }}
+              >
+                <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "var(--accent)" }} />
+                Generating
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {connectedCount > 0 && (
+              <button
+                onClick={handleOpenPlugins}
+                className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-lg transition-all"
+                style={{ color: "var(--text-muted)", border: "1px solid var(--border)", background: "transparent" }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border-hover)"; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-secondary)"; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border)"; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
+                title="Connected integrations"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-3.5 h-3.5">
+                  <path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/>
+                </svg>
+                {connectedCount} tool{connectedCount !== 1 ? "s" : ""}
+              </button>
+            )}
+            <button
+              onClick={handleOpenKBDocs}
+              className="flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1.5 rounded-lg transition-all"
+              style={{ color: "var(--text-muted)", border: "1px solid var(--border)", background: "transparent" }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border-hover)"; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-secondary)"; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "var(--border)"; (e.currentTarget as HTMLButtonElement).style.color = "var(--text-muted)"; }}
+              title="Knowledge base"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-3.5 h-3.5">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              </svg>
+              Docs
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Error banners ── */}
       {historyError && (
         <div className="mx-4 mt-3 px-4 py-2.5 rounded-xl text-sm shrink-0 animate-fade-up flex items-center justify-between gap-3"
           style={{ background: "var(--status-error-bg)", border: "1px solid var(--status-error-border)", borderLeft: "3px solid var(--status-error-text)", color: "var(--status-error-text)" }}>
@@ -178,6 +253,7 @@ export default function ChatPage() {
         </div>
       )}
 
+      {/* ── Message area ── */}
       <div ref={scrollContainerRef} onScroll={handleScroll}
         className="flex-1 overflow-y-auto overflow-x-hidden chat-area">
         {isEmpty ? (
@@ -187,6 +263,8 @@ export default function ChatPage() {
             messages={messages}
             visibleCount={visibleCount}
             onLoadMore={handleLoadMore}
+            hasMoreHistory={hasMoreHistory}
+            isLoadingEarlier={isLoadingEarlier}
             userInitials={userInitials}
             onDocumentAction={sendDocumentAction}
             isStreaming={isStreaming}
@@ -200,25 +278,30 @@ export default function ChatPage() {
         )}
       </div>
 
-      <div className="relative px-0 sm:px-5 pb-5 pt-3 shrink-0 input-area">
+      {/* ── Composer area ── */}
+      <div className="relative px-3 sm:px-6 pb-5 pt-3 shrink-0 input-area">
         {showScrollBtn && (
-          <button
-            onClick={scrollToBottom}
-            className="absolute -top-12 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full flex items-center justify-center shadow-lg transition-all animate-fade-up"
-            style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}
-            title="Scroll to bottom"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-3.5 h-3.5">
-              <path d="M12 5v14M5 12l7 7 7-7"/>
-            </svg>
-          </button>
+          <div className="absolute -top-14 left-1/2 -translate-x-1/2 animate-fade-up">
+            <button
+              onClick={scrollToBottom}
+              className="scroll-btn w-9 h-9 rounded-full flex items-center justify-center"
+              title="Scroll to bottom"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="w-4 h-4">
+                <path d="M12 5v14M5 12l7 7 7-7"/>
+              </svg>
+            </button>
+          </div>
         )}
-        <div className="max-w-screen-md mx-auto">
+        <div className="max-w-3xl mx-auto">
           <ChatInput
             onSend={sendMessage} disabled={isStreaming} onStop={stopStreaming}
             connectedPlugins={connectedPlugins} onOpenPlugins={handleOpenPlugins}
             onFileUpload={handleFileUpload}
           />
+          <p className="text-center text-[11px] mt-2.5" style={{ color: "var(--text-muted)" }}>
+            Nexesis can make mistakes. Verify important information.
+          </p>
         </div>
       </div>
 

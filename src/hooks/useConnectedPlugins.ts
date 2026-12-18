@@ -4,7 +4,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { IntegrationProvider } from "@/types/chat";
 import type { ConnectionStatus } from "@/types/chat";
-import { getUserId } from "@/lib/api";
+import { getUserId, BASE_URL } from "@/lib/api";
 import { listenAppEvent } from "@/lib/events";
 import { pushNotification } from "@/hooks/useNotifications";
 import type { AuthState } from "@/hooks/useAuth";
@@ -16,7 +16,6 @@ const VALID_PROVIDERS = new Set<IntegrationProvider>([
   "google_drive", "google_cal", "teams",
 ]);
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 const _PROVIDER_ALIAS: Record<string, string> = { email: "gmail" };
 
 function pluginsKey(userId: string | null): string {
@@ -114,6 +113,7 @@ export function useConnectedPlugins(authState: AuthState, user?: User | null) {
     );
     // Fall back to the legacy connected-plugins key if statuses are empty
     const initialConnected = derivedConnected.size > 0 ? derivedConnected : load(userId);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate state from storage/backend when the user is known
     setConnected(initialConnected);
     setPluginStatuses(savedStatuses);
     const params = new URLSearchParams(window.location.search);
@@ -158,6 +158,7 @@ export function useConnectedPlugins(authState: AuthState, user?: User | null) {
 
   useEffect(() => {
     if (!backendStatus) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mirror backend status into state
     setConnected(backendStatus.connected);
     setPluginStatuses(backendStatus.statuses);
     save(backendStatus.connected, userIdRef.current);

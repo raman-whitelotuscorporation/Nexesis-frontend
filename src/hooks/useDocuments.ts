@@ -7,6 +7,8 @@ import type { KBDocument } from "@/types/chat";
 const POLL_INTERVAL_MS = 5000;
 const TERMINAL_STATUSES = new Set<KBDocument["status"]>(["COMPLETED", "FAILED"]);
 
+const EMPTY_DOCS: KBDocument[] = [];
+
 async function fetchAllDocuments(): Promise<KBDocument[]> {
   const PAGE = 200;
   let all: KBDocument[] = [];
@@ -34,7 +36,7 @@ export function useDocuments() {
     staleTime: 30_000,
   });
 
-  const docs = data ?? [];
+  const docs = data ?? EMPTY_DOCS;
   const errorMessage = error instanceof Error ? error.message : error ? "Could not load documents. Is the RAG service running?" : null;
 
   // Optimistic update helper used by KnowledgeBase after ingest/delete

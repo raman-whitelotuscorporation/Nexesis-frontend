@@ -8,20 +8,20 @@ import ReactQueryProvider from "@/components/ReactQueryProvider";
 import { FONT_MAP, DENSITY_MAP } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "Whitelotus AI",
-  description: "Conversational AI assistant for software teams",
+  title: "Nexesis",
+  description: "AI assistant for your business documents and connected tools",
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-  icons: { icon: "/logo.png" },
+  icons: { icon: "/branding/client-logo.webp" },
   openGraph: {
-    title: "Whitelotus AI",
-    description: "Conversational AI assistant for software teams",
+    title: "Nexesis",
+    description: "AI assistant for your business documents and connected tools",
     images: [{ url: "/app-preview.png", width: 1920, height: 905, type: "image/png" }],
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Whitelotus AI",
-    description: "Conversational AI assistant for software teams",
+    title: "Nexesis",
+    description: "AI assistant for your business documents and connected tools",
     images: ["/app-preview.png"],
   },
 };

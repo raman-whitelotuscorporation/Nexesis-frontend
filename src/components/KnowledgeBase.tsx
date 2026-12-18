@@ -6,6 +6,7 @@ import {
   deleteDocument,
   publishDocument,
 } from "@/lib/api";
+import { openDocumentFromApplication } from "@/lib/documentNavigation";
 import { pushNotification } from "@/hooks/useNotifications";
 import { useDocuments } from "@/hooks/useDocuments";
 import type { KBDocument } from "@/types/chat";
@@ -106,7 +107,7 @@ export default function KnowledgeBase({
       pushNotification(
         "success",
         "Knowledge Base updated",
-        `"${sourceLabel.trim()}" has been added to the knowledge base.`,
+        `"${sourceLabel.trim()}" has been added to your knowledge base.`,
       );
       await refresh();
       setTab("docs");
@@ -146,8 +147,8 @@ export default function KnowledgeBase({
         "success",
         "Files uploaded",
         files.length === 1
-          ? `"${files[0].name}" ingested successfully.`
-          : `${files.length} files ingested successfully.`,
+          ? `"${files[0].name}" added to your knowledge base.`
+          : `${files.length} files added to your knowledge base.`,
       );
     await refresh();
     setTab("docs");
@@ -162,6 +163,14 @@ export default function KnowledgeBase({
     if (!files.length) return;
     setPendingFiles(files);
     await uploadFiles(files);
+  }
+
+  async function handleView(docId: string) {
+    try {
+      await openDocumentFromApplication(docId);
+    } catch (err) {
+      setMutationError(err instanceof Error ? err.message : "Could not open document.");
+    }
   }
 
   async function handleDelete(docId: string, source: string) {
@@ -408,6 +417,15 @@ export default function KnowledgeBase({
                             >
                               {doc.source}
                             </p>
+                            <button
+                              type="button"
+                              onClick={() => handleView(doc.doc_id)}
+                              title="Open original file in a new tab"
+                              className="text-[11px] font-medium px-1.5 py-0.5 rounded-full"
+                              style={{ color: "var(--accent)", border: "1px solid var(--border)" }}
+                            >
+                              View ↗
+                            </button>
                             <StatusBadge status={doc.status} />
                             {doc.company_visible && (
                               <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
@@ -549,7 +567,7 @@ export default function KnowledgeBase({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. leave_policy, onboarding_guide"
+                  placeholder="e.g. Leave Policy, Onboarding Guide, Q3 Report"
                   value={sourceLabel}
                   onChange={(e) => setSourceLabel(e.target.value)}
                   className="w-full rounded-lg px-3 py-2 text-sm outline-none transition-colors"
@@ -757,14 +775,7 @@ export default function KnowledgeBase({
             className="text-xs text-center"
             style={{ color: "var(--text-muted)" }}
           >
-            Chunked, embedded with{" "}
-            <code
-              className="px-1 rounded"
-              style={{ background: "var(--surface-hover)" }}
-            >
-              bge-small-en-v1.5
-            </code>
-            , stored in PgVector
+            Your documents are prepared for search so Nexesis can find relevant information when you ask questions.
           </p>
         </div>
       </div>

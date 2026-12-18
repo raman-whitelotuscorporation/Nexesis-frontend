@@ -87,7 +87,7 @@ export default function MemorySettings() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Memory</h2>
-          <p className="mt-1 max-w-xl text-sm" style={{ color: "var(--text-muted)" }}>Save useful details and preferences so WhiteLotusAI can remember them across chats. You can review or remove anything here.</p>
+          <p className="mt-1 max-w-xl text-sm" style={{ color: "var(--text-muted)" }}>Save useful details and preferences so Nexesis can remember them across chats. You can review or remove anything here.</p>
         </div>
         <button type="button" onClick={toggleEnabled} disabled={isBusy || isLoading}
           className="inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium disabled:opacity-50"
@@ -170,7 +170,7 @@ export default function MemorySettings() {
 
       <form onSubmit={submitNew} className="mt-5 space-y-3 border-t pt-5" style={{ borderColor: "var(--border)" }}>
         <h3 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Add a memory</h3>
-        <label className="block text-xs font-medium" style={{ color: "var(--text-muted)" }}>What should WhiteLotusAI remember?
+        <label className="block text-xs font-medium" style={{ color: "var(--text-muted)" }}>What should Nexesis remember?
           <input value={text} onChange={(event) => setText(event.target.value)} maxLength={200} required placeholder="Example: I prefer concise, step-by-step technical explanations." className={fieldClass + " mt-1.5"} style={fieldStyle} />
         </label>
         <div className="flex flex-wrap items-end justify-between gap-3">

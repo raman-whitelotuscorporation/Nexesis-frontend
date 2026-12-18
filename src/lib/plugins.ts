@@ -27,7 +27,7 @@ export const PLUGINS: Plugin[] = [
   {
     id: "gmail",
     name: "Gmail",
-    description: "Read, search, send and manage Gmail",
+    description: "Search and read emails, threads, and attachments",
     logo: createElement(GmailLogo),
     category: "Popular",
     authLabel: "Sign in with Google",
@@ -38,7 +38,7 @@ export const PLUGINS: Plugin[] = [
   {
     id: "google_drive",
     name: "Google Drive",
-    description: "Drive, Docs, Sheets or Slides",
+    description: "Search and read files, documents, and spreadsheets",
     logo: createElement(GoogleDriveLogo),
     category: "Popular",
     authLabel: "Sign in with Google",
@@ -49,7 +49,7 @@ export const PLUGINS: Plugin[] = [
   {
     id: "google_cal",
     name: "Google Calendar",
-    description: "Manage Google Calendar events",
+    description: "Search and view calendar events and schedules",
     logo: createElement(GoogleCalLogo),
     category: "Productivity",
     authLabel: "Sign in with Google",
@@ -76,7 +76,7 @@ export const PLUGINS: Plugin[] = [
   {
     id: "slack",
     name: "Slack",
-    description: "Read and manage Slack channels",
+    description: "Search messages and read channel history",
     logo: createElement(SlackLogo),
     category: "Communication",
     authLabel: "Sign in with Slack",
@@ -87,7 +87,7 @@ export const PLUGINS: Plugin[] = [
   {
     id: "teams",
     name: "Microsoft Teams",
-    description: "Summarize Teams and follow up",
+    description: "Search messages and read channel conversations",
     logo: createElement(TeamsLogo),
     category: "Communication",
     authLabel: "Sign in with Microsoft",

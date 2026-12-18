@@ -36,7 +36,13 @@ export function clearTokens(): void {
 // ── Authenticated fetch helper ────────────────────────────────────────────────
 
 function apiError(err: Record<string, unknown>, fallback: string): string {
-  return String(err.detail ?? err.message ?? fallback);
+  const d = err.detail ?? err.message;
+  if (Array.isArray(d)) {
+    const msg = d.map((x) => (x && typeof x === "object" && "msg" in x ? String((x as { msg: unknown }).msg) : String(x))).join("; ");
+    return msg || fallback;
+  }
+  if (d == null || typeof d === "object") return fallback;
+  return String(d);
 }
 
 async function tryRefresh(): Promise<boolean> {
@@ -256,7 +262,7 @@ export async function* streamChat(
     const dataLines: string[] = [];
     for (const line of raw.replace(/\r/g, "").split("\n")) {
       if (line.startsWith("event:")) eventType = line.slice(6).trim();
-      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
     }
     const payloadText = dataLines.join("\n");
     if (!payloadText && eventType !== "done") return null;
@@ -287,7 +293,7 @@ export async function* streamChat(
         data = { text: payloadText };
       }
     }
-    if (["status", "token", "replace", "document_selector", "error", "done", "activity", "source_discovered"].includes(eventType)) {
+    if (["status", "token", "replace", "document_selector", "error", "done", "activity", "source_discovered", "verification_complete", "approval_required", "approval_result"].includes(eventType)) {
       return { type: eventType as ChatStreamEvent["type"], data };
     }
     return null;
@@ -329,8 +335,30 @@ export async function* streamChat(
   }
 }
 
-export async function fetchHistory(sessionId: string): Promise<{ messages?: unknown[]; response?: { messages?: unknown[] } }> {
-  const res = await authFetch(`${BASE_URL}/api/session/${sessionId}/history`);
+export interface HistoryPage {
+  messages?: unknown[];
+  /** Present only when the request used `limit`: older messages exist. */
+  has_more?: boolean;
+  /** Pass as `beforeId` to fetch the next (older) page. */
+  next_before_id?: number | null;
+}
+
+export type HistoryResponse = HistoryPage & { response?: HistoryPage };
+
+/**
+ * Fetch a conversation's history. Without options the server returns everything (old
+ * behaviour). With `limit` it returns the newest `limit` messages; add `beforeId` to
+ * page backwards through older ones.
+ */
+export async function fetchHistory(
+  sessionId: string,
+  options?: { limit?: number; beforeId?: number | null },
+): Promise<HistoryResponse> {
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.beforeId) params.set("before_id", String(options.beforeId));
+  const query = params.toString();
+  const res = await authFetch(`${BASE_URL}/api/session/${sessionId}/history${query ? `?${query}` : ""}`);
   if (!res.ok) throw new Error("Failed to fetch history");
   return res.json();
 }
@@ -453,6 +481,38 @@ export async function deleteDocument(docId: string): Promise<void> {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.message ?? err.detail ?? `Delete failed (HTTP ${res.status})`);
   }
+}
+
+export interface DocumentViewLink {
+  url: string;
+  disposition: "inline" | "attachment";
+  filename: string;
+  mime_type?: string;
+  expires_in?: number;
+}
+
+const INLINE_DOCUMENT_EXTENSIONS = new Set([
+  "pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "tsv",
+]);
+
+export async function getDocumentViewUrl(docId: string): Promise<DocumentViewLink> {
+  const res = await authFetch(`${BASE_URL}/api/rag/document/${encodeURIComponent(docId)}/view-url`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) {
+    throw new Error(String(data.message ?? data.detail ?? `Could not open document (HTTP ${res.status})`));
+  }
+  const filename = String(data.filename ?? "document");
+  const extension = filename.split(".").pop()?.toLowerCase() ?? "";
+  const disposition = data.disposition === "inline" || data.disposition === "attachment"
+    ? data.disposition
+    : (INLINE_DOCUMENT_EXTENSIONS.has(extension) ? "inline" : "attachment");
+  return {
+    url: String(data.url),
+    disposition,
+    filename,
+    mime_type: data.mime_type ? String(data.mime_type) : undefined,
+    expires_in: Number.isFinite(Number(data.expires_in)) ? Number(data.expires_in) : undefined,
+  };
 }
 
 export async function publishDocument(docId: string, published = true): Promise<KBDocument> {

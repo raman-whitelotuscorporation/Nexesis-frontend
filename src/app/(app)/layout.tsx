@@ -27,8 +27,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const renameSession        = useSessionStore((s) => s.renameSession);
   const activeSessionId      = useSessionStore((s) => s.activeSessionId);
 
+  const sidebarMode    = useShellStore((s) => s.sidebarMode);
   const sidebarOpen   = useShellStore((s) => s.sidebarOpen);
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
+  const setSidebarOpen = useShellStore((s) => s.setSidebarOpen);
   const searchQuery   = useShellStore((s) => s.searchQuery);
   const setSearchQuery = useShellStore((s) => s.setSearchQuery);
   const onOpenKB      = useShellStore((s) => s.onOpenKB);
@@ -92,17 +94,18 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         onSwitch={(id) => {
           switchSession(userId, id);
           router.push(`/app/chat/${id}`);
-          // Close sidebar on mobile after switching
           if (typeof window !== "undefined" && window.innerWidth < 768) {
-            useShellStore.getState().setSidebarOpen(false);
+            setSidebarOpen(false);
           }
         }}
         onDelete={(id) => deleteSession(userId, id, sessions)}
         onRename={renameSession}
         onOpenKB={onOpenKB ?? (() => router.push("/app"))}
         onOpenPlugins={onOpenPlugins ?? (() => router.push("/plugins"))}
-        isOpen={sidebarOpen}
+        sidebarMode={sidebarMode}
+        isMobileOpen={sidebarOpen}
         onToggle={toggleSidebar}
+        onMobileClose={() => setSidebarOpen(false)}
         user={user}
         onLogout={logout}
         searchQuery={searchQuery}
@@ -111,7 +114,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         <AppNavbar
-          sidebarOpen={sidebarOpen}
+          sidebarMode={sidebarMode}
           onToggleSidebar={toggleSidebar}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}

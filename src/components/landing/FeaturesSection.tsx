@@ -1,108 +1,241 @@
 "use client";
-import { useRef } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useReveal } from "@/hooks/useReveal";
+import CapabilityOrbit from "./CapabilityOrbit";
+import { CLAIMS } from "./claims";
+import { TOOLS, ToolLogo } from "./shared";
 
-const FEATURES = [
+const DocIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} className="w-3.5 h-3.5 shrink-0">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <path d="M14 2v6h6" />
+  </svg>
+);
+
+interface Feature {
+  title: string;
+  body: string;
+  visual: ReactNode;
+}
+
+const FEATURES: Feature[] = [
   {
-    icon: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8",
-    title: "Company Knowledge",
+    title: "Company knowledge",
     body: "Ask questions about uploaded documents, policies, reports, and other supported files. Answers reference the actual content available to you.",
+    visual: (
+      <>
+        <div className="wl-viz-files">
+          {["Q3_Budget.xlsx", "Company_Policies.pdf", "Team_Handbook.docx"].map((f) => (
+            <span key={f} className="wl-file">
+              <DocIcon />
+              {f}
+            </span>
+          ))}
+        </div>
+        <div className="wl-viz-meter">
+          <span />
+        </div>
+        <p className="wl-viz-cap">Indexed · searchable · ready to ask</p>
+      </>
+    ),
   },
   {
-    icon: "M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5zM16 8l-2 2",
-    title: "Connected Work Tools",
-    body: "Find relevant information across Gmail, Google Drive, Google Calendar, Jira, Slack, and Teams — without manually switching between applications.",
+    title: "Connected work tools",
+    body: "Find relevant information across Gmail, Google Drive, Google Calendar, Jira, Slack, and Teams, without manually switching between applications.",
+    visual: (
+      <div className="wl-viz-tools">
+        {TOOLS.map((t) => (
+          <span key={t.id} className="wl-tool-chip">
+            <ToolLogo id={t.id} size={18} />
+            {t.name.replace("Google ", "").replace("Microsoft ", "")}
+            <i />
+          </span>
+        ))}
+      </div>
+    ),
   },
   {
-    icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
-    title: "Contextual AI Assistance",
-    body: "Summarize, compare, explain, and analyze information based on the sources available to you. The agent selects relevant tools based on your request.",
+    title: "An agent that picks the tool",
+    body: "Summarize, compare, explain, and analyze. You don't choose where to look; the agent reads your request and selects the relevant tools.",
+    visual: (
+      <>
+        <p className="wl-viz-q">“Why is the launch late?”</p>
+        <div className="wl-route">
+          <span className="is-on">
+            <ToolLogo id="jira" size={14} /> Jira
+          </span>
+          <span className="is-on">
+            <ToolLogo id="slack" size={14} /> Slack
+          </span>
+          <span>
+            <ToolLogo id="gmail" size={14} /> Gmail
+          </span>
+          <span>
+            <ToolLogo id="teams" size={14} /> Teams
+          </span>
+        </div>
+        <p className="wl-viz-cap">Picks the sources that matter. Skips the rest.</p>
+      </>
+    ),
   },
   {
-    icon: "M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 0 0 1.946-.806 3.42 3.42 0 0 1 4.438 0 3.42 3.42 0 0 0 1.946.806 3.42 3.42 0 0 1 3.138 3.138 3.42 3.42 0 0 0 .806 1.946 3.42 3.42 0 0 1 0 4.438 3.42 3.42 0 0 0-.806 1.946 3.42 3.42 0 0 1-3.138 3.138 3.42 3.42 0 0 0-1.946.806 3.42 3.42 0 0 1-4.438 0 3.42 3.42 0 0 0-1.946-.806 3.42 3.42 0 0 1-3.138-3.138 3.42 3.42 0 0 0-.806-1.946 3.42 3.42 0 0 1 0-4.438 3.42 3.42 0 0 0 .806-1.946 3.42 3.42 0 0 1 3.138-3.138z",
-    title: "Source-Grounded Answers",
-    body: "Document references and tool sources are shown when the underlying retrieval and integration implementations provide them — so you can verify what you receive.",
+    title: "Answers with receipts",
+    body: "Document references and tool sources are shown when the underlying retrieval and integration implementations provide them, so you can verify what you receive.",
+    visual: (
+      <>
+        <p className="wl-viz-text">
+          The launch slipped because of rate-limit errors<sup>1</sup> and an unfinished design review
+          <sup>2</sup>.
+        </p>
+        <div className="wl-sources">
+          <span className="wl-source">
+            <b>1</b>
+            <ToolLogo id="jira" size={13} /> OPS-412
+          </span>
+          <span className="wl-source">
+            <b>2</b>
+            <ToolLogo id="slack" size={13} /> #launch
+          </span>
+        </div>
+      </>
+    ),
   },
+  CLAIMS.writeApproval
+    ? {
+        title: "You stay in control",
+        body: "Read operations are allowed by default. Anything that writes or deletes waits for your confirmation before it runs, and every integration is authorized by you through OAuth.",
+        visual: (
+          <div className="wl-approve">
+            <p>
+              <b>Write action</b> · Jira
+            </p>
+            <p className="wl-approve-what">Move OPS-412 to Done</p>
+            <div className="wl-approve-btns">
+              <span className="is-ok">Approve</span>
+              <span>Deny</span>
+            </div>
+          </div>
+        ),
+      }
+    : {
+        title: "You stay in control",
+        body: "Read access by default, and every integration is authorized by you through OAuth. The agent only reaches what you have permitted.",
+        visual: (
+          <>
+            {[
+              ["read", "Jira · search and view issues"],
+              ["read", "Slack · search channel history"],
+              ["oauth", "Scopes you approve, per tool"],
+            ].map(([tag, text]) => (
+              <div key={text} className="wl-mem">
+                <span className="wl-tag">{tag}</span>
+                {text}
+              </div>
+            ))}
+          </>
+        ),
+      },
   {
-    icon: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9l2 2 4-4",
-    title: "Workflow Assistance",
-    body: "Support appropriate tasks through available integrations and permission checks. The agent identifies when an action requires authorization or is outside its scope.",
-  },
-  {
-    icon: "M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z",
-    title: "One Conversational Interface",
-    body: "Use natural language instead of learning every application's search interface. One place to ask, one place to find answers across your connected knowledge.",
+    title: "Memory you own",
+    body: "Optionally remember your preferences, profile, and projects so you don't repeat yourself. See what it saved, edit or delete any item, or switch memory off.",
+    visual: (
+      <>
+        {[
+          ["preference", "Prefers short, bulleted summaries"],
+          ["project", "Working on the Q4 launch"],
+          ["profile", "Product lead, Platform team"],
+        ].map(([tag, text]) => (
+          <div key={tag} className="wl-mem">
+            <span className="wl-tag">{tag}</span>
+            {text}
+          </div>
+        ))}
+        <div className="wl-mem-foot">
+          <span className="wl-switch" aria-hidden />
+          Memory is on
+        </div>
+      </>
+    ),
   },
 ];
 
 export default function FeaturesSection() {
   const sectionRef = useRef<HTMLElement>(null);
+  const [active, setActive] = useState(-1);
   useReveal(sectionRef);
 
-  return (
-    <section
-      id="features"
-      ref={sectionRef}
-      className="py-24 px-5"
-      style={{ background: "var(--surface-page)" }}
-    >
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-14 reveal-hidden reveal-d1">
-          <p
-            className="text-xs font-semibold uppercase tracking-widest mb-3"
-            style={{ color: "var(--accent)" }}
-          >
-            Features
-          </p>
-          <h2
-            className="text-3xl sm:text-4xl font-bold tracking-tight"
-            style={{ color: "var(--text-primary)" }}
-          >
-            Everything your team needs
-          </h2>
-          <p
-            className="mt-4 text-base max-w-xl mx-auto"
-            style={{ color: "var(--text-secondary)" }}
-          >
-            One assistant that works across your knowledge base and the tools
-            you already use every day.
-          </p>
-        </div>
+  // Highlight the matching capability as its step crosses the middle of the screen.
+  useEffect(() => {
+    const root = sectionRef.current;
+    if (!root) return;
+    const steps = Array.from(root.querySelectorAll<HTMLElement>("[data-step]"));
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) setActive(Number((e.target as HTMLElement).dataset.step));
+        });
+      },
+      { rootMargin: "-42% 0px -42% 0px" },
+    );
+    steps.forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  }, []);
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {FEATURES.map((f, i) => (
-            <div
-              key={f.title}
-              className={`landing-card p-6 flex flex-col gap-4 reveal-hidden reveal-d${Math.min(i + 1, 6)}`}
-            >
-              <div className="landing-icon-wrap">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.8}
-                  className="w-5 h-5"
-                >
-                  <path d={f.icon} />
-                </svg>
-              </div>
-              <div>
-                <h3
-                  className="text-sm font-semibold mb-2"
-                  style={{ color: "var(--text-primary)" }}
-                >
-                  {f.title}
-                </h3>
-                <p
-                  className="text-sm leading-relaxed"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {f.body}
-                </p>
-              </div>
+  const goTo = (i: number) =>
+    sectionRef.current
+      ?.querySelector(`[data-step="${i}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+
+  return (
+    <section ref={sectionRef} id="features" className="wl-section">
+      <div className="wl-wrap">
+        <header className="wl-head reveal-hidden reveal-d1">
+          <p className="wl-eyebrow">What it does</p>
+          <h2 className="wl-display wl-h2">
+            <span className="block">Six capabilities.</span>
+            <span className="block landing-gradient-text lp-h2-line2">One assistant.</span>
+          </h2>
+          <p className="wl-sub">
+            Explore the capabilities around a shared intelligence core, from company knowledge to the tools your team uses every day.
+          </p>
+        </header>
+
+        <div className="wl-capabilities-layout">
+          <div className="wl-capabilities-side">
+            <div className="wl-capabilities-sticky">
+              <CapabilityOrbit active={active} onSelect={goTo} />
+              <p className="wl-capabilities-status" aria-hidden>
+                {active >= 0 ? (
+                  <>
+                    <b>{active + 1}</b> / 6 · {FEATURES[active].title}
+                  </>
+                ) : (
+                  "Explore the capability network"
+                )}
+              </p>
             </div>
-          ))}
+          </div>
+
+          <ol className="wl-capabilities-steps">
+            {FEATURES.map((f, i) => (
+              <li
+                key={f.title}
+                data-step={i}
+                className={`wl-capability-step${i === active ? " is-active" : ""}${i < active ? " is-past" : ""}`}
+              >
+                <div className="wl-card wl-capability-step-card">
+                  <span className="wl-capability-step-number" aria-hidden>
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <h3>{f.title}</h3>
+                  <p>{f.body}</p>
+                  <div className="wl-viz" aria-hidden>
+                    {f.visual}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ol>
         </div>
       </div>
     </section>

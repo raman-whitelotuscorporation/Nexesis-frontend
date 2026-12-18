@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { BRAND } from "@/lib/brand";
 
 export default function AppLoadingScreen({ showLogo = true }: { showLogo?: boolean }) {
   return (
@@ -7,7 +8,7 @@ export default function AppLoadingScreen({ showLogo = true }: { showLogo?: boole
         {showLogo && (
           <div className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg animate-glow"
             style={{ background: "linear-gradient(135deg, #6366f1, #8b5cf6)" }}>
-            <Image src="/logo.png" alt="" width={28} height={28} className="rounded-xl" />
+            <Image src={BRAND.logo} alt={BRAND.name} width={28} height={28} className="rounded-xl" />
           </div>
         )}
         <div className="flex items-center gap-1.5">

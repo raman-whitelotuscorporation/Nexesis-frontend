@@ -91,7 +91,7 @@ export default function ChatInput({
           },
           {
             id: "_manage" as const,
-            name: "Manage plugins",
+            name: "Manage integrations",
             description: "Add or remove tools",
             icon: (
               <svg
@@ -195,7 +195,7 @@ export default function ChatInput({
               ref={pickerSearchRef}
               value={pickerSearch}
               onChange={(e) => setPickerSearch(e.target.value)}
-              placeholder="Search plugins…"
+              placeholder="Search integrations…"
               className="flex-1 text-sm bg-transparent outline-none"
               style={{ color: "var(--text-primary)" }}
               onKeyDown={(e) => e.key === "Escape" && setPickerOpen(false)}
@@ -207,7 +207,7 @@ export default function ChatInput({
                 className="text-center text-sm py-6"
                 style={{ color: "var(--text-muted)" }}
               >
-                No connected plugins
+                No integrations connected
               </p>
             ) : (
               pickerItems.map((item) => (
@@ -258,7 +258,7 @@ export default function ChatInput({
                 className="text-xs transition-colors"
                 style={{ color: "var(--accent-text)" }}
               >
-                + Connect your first plugin
+                + Connect your first integration
               </button>
             </div>
           )}
@@ -315,7 +315,7 @@ export default function ChatInput({
                   }
                 : {}
             }
-            aria-label="Open plugins and tools menu"
+            aria-label="Open integrations and tools menu"
             aria-expanded={pickerOpen}
           >
             <svg
@@ -335,8 +335,8 @@ export default function ChatInput({
             style={{ color: "var(--text-primary)" }}
             placeholder={
               connectedList.length > 0
-                ? "Ask anything… (use + for plugins)"
-                : "Ask anything…"
+                ? "Ask anything — use + to attach tools or files"
+                : "Ask anything — use + to attach files"
             }
             aria-label="Chat message"
             value={value}

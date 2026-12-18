@@ -66,7 +66,7 @@ export interface Message {
 }
 
 export interface ChatStreamEvent {
-  type: "status" | "token" | "replace" | "document_selector" | "error" | "done" | "activity" | "source_discovered" | "verification_complete";
+  type: "status" | "token" | "replace" | "document_selector" | "error" | "done" | "activity" | "source_discovered" | "verification_complete" | "approval_required" | "approval_result";
   data: Record<string, unknown>;
 }
 

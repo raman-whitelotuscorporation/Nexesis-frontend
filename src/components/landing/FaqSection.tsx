@@ -1,100 +1,78 @@
 "use client";
-import { useState, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { useReveal } from "@/hooks/useReveal";
+import { Ico, ICON_EXT, SectionHead } from "./ui";
+import { BRAND } from "@/lib/brand";
 
 const FAQS = [
   {
-    q: "Is WhiteLotus AI self-hosted?",
-    a: "Yes. WhiteLotus AI runs entirely on your own infrastructure using Docker Compose. There is no cloud-hosted version — your data, your models, and your deployment stay under your control.",
+    q: `What is ${BRAND.name}?`,
+    a: "An enterprise intelligence platform designed to connect information, investigate complex questions and deliver evidence-backed insights.",
   },
   {
-    q: "Which LLM providers are supported?",
-    a: "WhiteLotus AI is configurable. You can connect it to OpenRouter, OpenAI, Anthropic, or Gemini by setting the LLM_PROVIDER and LLM_API_KEY environment variables. The model name is also configurable.",
+    q: "How is it different from conventional AI assistants?",
+    a: "It is designed around cross-system investigation, contextual reasoning and evidence traceability.",
   },
   {
-    q: "What file types can I upload to the knowledge base?",
-    a: "You can upload PDFs, plain text files, and other common document formats. You can also ingest raw text directly. Documents are chunked, embedded, and stored in your PostgreSQL database with pgvector.",
+    q: "Is it designed for a specific industry?",
+    a: "No. Its domain-independent architecture is designed to support diverse industries, functions and workflows.",
   },
   {
-    q: "How do integrations work?",
-    a: "Integrations use standard OAuth flows. You authorize WhiteLotus AI once per tool, and the AI can then query that tool directly from the chat interface using the @ToolName syntax.",
+    q: "Can it investigate historical business issues?",
+    a: "It is designed to analyze available historical information, reconstruct events and trace decisions.",
   },
   {
-    q: "What are the system requirements?",
-    a: "You need Docker and Docker Compose to run the backend services, and Node.js 18+ for the frontend. The stack includes PostgreSQL, Redis, and RabbitMQ — all managed via Docker Compose.",
+    q: "Can I verify the findings?",
+    a: "Source references are provided where supported by integrations, allowing users to review original information.",
+  },
+  {
+    q: `Which AI models does ${BRAND.name} use?`,
+    a: "GPT-OSS 120B for planning, reasoning and tool calling; Qwen 3.5 9B for final response generation.",
+  },
+  {
+    q: "How does it handle information access?",
+    a: "The platform is designed to operate within authorized integration permissions and respect granted access.",
   },
 ];
 
 export default function FaqSection() {
-  const [open, setOpen] = useState<number | null>(null);
-  const sectionRef = useRef<HTMLElement>(null);
-  useReveal(sectionRef);
-
+  const [open, setOpen] = useState<number | null>(0);
+  const ref = useRef<HTMLElement>(null);
+  const uid = useId();
+  useReveal(ref);
   return (
-    <section
-      ref={sectionRef}
-      className="py-24 px-5"
-      style={{ background: "var(--surface-page)" }}
-    >
-      <div className="max-w-2xl mx-auto">
-        <div className="text-center mb-12 reveal-hidden reveal-d1">
-          <p
-            className="text-xs font-semibold uppercase tracking-widest mb-3"
-            style={{ color: "var(--accent)" }}
-          >
-            FAQ
-          </p>
-          <h2
-            className="text-3xl sm:text-4xl font-bold tracking-tight"
-            style={{ color: "var(--text-primary)" }}
-          >
-            Common questions
-          </h2>
+    <section id="faq" ref={ref} className="lp-sec">
+      <div className="lp-wrap lp-faq">
+        <div className="lp-faq-side">
+          <SectionHead kicker="FAQ" lead="Straight answers about hosting, models, file types and setup.">
+            <span className="block">Common questions</span>
+            <span className="block landing-gradient-text lp-h2-line2">answered simply.</span>
+          </SectionHead>
+          <a href="/docs" target="_blank" rel="noopener noreferrer" className="lp-faq-link reveal-hidden reveal-d2">
+            Read the docs
+            <Ico d={ICON_EXT} sw={2} />
+          </a>
         </div>
-
-        <div className="space-y-2 reveal-hidden reveal-d2">
+        <div className="lp-faq-list reveal-hidden reveal-d2">
           {FAQS.map((faq, i) => {
             const isOpen = open === i;
             return (
-              <div
-                key={i}
-                className={`landing-faq-item${isOpen ? " open" : ""}`}
-              >
+              <div key={faq.q} className="lp-glass lp-faq-item" data-open={isOpen}>
                 <button
-                  className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left"
+                  className="lp-faq-q"
                   onClick={() => setOpen(isOpen ? null : i)}
                   aria-expanded={isOpen}
+                  aria-controls={`${uid}-a${i}`}
+                  id={`${uid}-q${i}`}
                 >
-                  <span
-                    className="text-sm font-semibold"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    {faq.q}
-                  </span>
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    className="w-4 h-4 shrink-0 transition-transform duration-200"
-                    style={{
-                      color: "var(--text-muted)",
-                      transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-                    }}
-                  >
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
+                  <span>{faq.q}</span>
+                  <Ico d="M12 5v14M5 12h14" sw={2} />
                 </button>
-                {isOpen && (
-                  <div className="px-5 pb-4 animate-fade-in">
-                    <p
-                      className="text-sm leading-relaxed"
-                      style={{ color: "var(--text-secondary)" }}
-                    >
-                      {faq.a}
-                    </p>
+                <div className="lp-faq-a" id={`${uid}-a${i}`} role="region" aria-labelledby={`${uid}-q${i}`}>
+                  <div>
+                    <p>{faq.a}</p>
                   </div>
-                )}
+                </div>
               </div>
             );
           })}

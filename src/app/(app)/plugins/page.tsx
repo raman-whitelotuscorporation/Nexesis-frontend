@@ -16,6 +16,7 @@ export default function PluginsRoute() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the URL once after mount
     setWorkspacePickerOpen(params.get("plugin_workspace_required") === "jira");
   }, []);
 

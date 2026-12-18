@@ -78,6 +78,22 @@ Open [http://localhost:3000](http://localhost:3000).
 
 The backend stack must be running separately. See the root `README.md` for `docker compose` instructions.
 
+## Configure landing-page branding for a client
+
+The public landing page reads its identity from one deployment-time configuration: `src/lib/brand.ts`. It is intentionally not tenant/domain detected at runtime.
+
+For a client demo or deployment:
+
+1. Replace `public/branding/client-logo.webp` with the client's square logo asset. Keep the same filename, or update the `logo` and `favicon` paths in the config.
+2. Edit `src/lib/brand.ts` (`name`, `descriptor`, `tagline`, and `description`). The tagline uses a newline to set the two hero headline lines.
+3. Rebuild and redeploy the frontend. The Next.js build embeds the branding values, metadata, favicon, and social-card image.
+
+Navigation, hero copy, CTA watermark, footer, product-tour header overlay, integration visualization, page metadata, and structured data all read from this shared configuration. No client-specific lotus artwork remains in the landing page.
+
+The hero is intentionally a static, centered copy layout with no animated intelligence-core visual. The shared “What it does” capability orbit uses a brand-neutral 3D neural-brain visual at `public/branding/ai-thinking-brain.webp`; keep this product illustration consistent across client deployments while changing only the client logo and identity above.
+
+The starter branding is currently named **Nexesis**, based on the supplied logo asset filename; change `name` in `src/lib/brand.ts` to the client's approved product name before presenting it.
+
 ## Available scripts
 
 | Script          | Description                  |

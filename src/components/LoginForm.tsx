@@ -2,10 +2,13 @@
 import { useState, useEffect } from "react";
 import Image from "next/image";
 import { BRAND } from "@/lib/brand";
+import Turnstile from "@/components/Turnstile";
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 type Props = {
-  onLogin: (email: string, password: string) => Promise<void>;
-  onRegister: (email: string, displayName: string, password: string, organizationName?: string, inviteToken?: string) => Promise<void>;
+  onLogin: (email: string, password: string, captchaToken?: string) => Promise<void>;
+  onRegister: (email: string, displayName: string, password: string, organizationName?: string, inviteToken?: string, captchaToken?: string) => Promise<void>;
   error: string | null;
   onClearError: () => void;
   defaultMode?: "login" | "register";
@@ -187,6 +190,8 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
   const [loading, setLoading]         = useState(false);
   const [localError, setLocalError]   = useState<string | null>(null);
   const [mounted, setMounted]         = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaRound, setCaptchaRound] = useState(0);
 
   useEffect(() => { // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true); }, []);
@@ -195,6 +200,7 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
 
   function switchMode(m: "login" | "register") {
     setMode(m); setLocalError(null); onClearError();
+    setCaptchaToken(""); setCaptchaRound((n) => n + 1);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -204,14 +210,18 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
       if (password !== confirm) { setLocalError("Passwords do not match"); return; }
       if (password.length < 8)  { setLocalError("Password must be at least 8 characters"); return; }
     }
+    if (mode === "register" && TURNSTILE_SITE_KEY && !captchaToken) { setLocalError("Please complete the security check"); return; }
     setLoading(true);
     try {
       if (mode === "login") {
         await onLogin(email.trim(), password);
       } else {
-        await onRegister(email.trim(), displayName.trim(), password, organizationName.trim() || undefined, inviteToken);
+        await onRegister(email.trim(), displayName.trim(), password, organizationName.trim() || undefined, inviteToken, captchaToken);
       }
-    } catch { /* error surfaced via prop */ } finally { setLoading(false); }
+    } catch { /* error surfaced via prop */ } finally {
+      setLoading(false);
+      setCaptchaToken(""); setCaptchaRound((n) => n + 1);
+    }
   }
 
   return (
@@ -332,6 +342,10 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
 
               {mode === "register" && (
                 <PasswordInput id="auth-confirm" value={confirm} onChange={setConfirm} label="Confirm password" />
+              )}
+
+              {mode === "register" && TURNSTILE_SITE_KEY && (
+                <Turnstile key={captchaRound} siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
               )}
 
               {/* Submit */}

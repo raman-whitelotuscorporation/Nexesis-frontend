@@ -123,6 +123,7 @@ export async function register(
   password: string,
   organizationName?: string,
   inviteToken?: string,
+  captchaToken?: string,
 ): Promise<AuthTokens> {
   const res = await fetch(`${BASE_URL}/api/auth/register`, {
     method: "POST",
@@ -133,6 +134,7 @@ export async function register(
       password,
       ...(organizationName ? { organization_name: organizationName } : {}),
       ...(inviteToken ? { invite_token: inviteToken } : {}),
+      ...(captchaToken ? { captcha_token: captchaToken } : {}),
     }),
     credentials: "include",
   });
@@ -144,11 +146,11 @@ export async function register(
   return res.json();
 }
 
-export async function login(email: string, password: string): Promise<AuthTokens> {
+export async function login(email: string, password: string, captchaToken?: string): Promise<AuthTokens> {
   const res = await fetch(`${BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, ...(captchaToken ? { captcha_token: captchaToken } : {}) }),
     credentials: "include",
   });
   if (!res.ok) {

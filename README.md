@@ -1,6 +1,6 @@
-# WhiteLotusAI — Frontend
+# Nexesis — Frontend
 
-The browser-based interface for WhiteLotusAI. Built with Next.js 16, React 19, TypeScript, and Tailwind CSS.
+The browser-based interface for Nexesis. Built with Next.js 16, React 19, TypeScript, and Tailwind CSS.
 
 ## Tech stack
 
@@ -133,7 +133,7 @@ The included `Dockerfile` produces a standalone Next.js image. Build arguments m
 docker build \
   --build-arg NEXT_PUBLIC_API_URL=https://api.example.com \
   --build-arg NEXT_PUBLIC_DOCS_URL=https://docs.example.com \
-  -t whitelotusai-frontend .
+  -t nexesis-frontend .
 ```
 
 ## Security headers

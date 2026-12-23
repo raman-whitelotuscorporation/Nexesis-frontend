@@ -22,3 +22,8 @@ yarn-error.log*
 # General
 .DS_Store
 coverage/
+.coverage
+
+# IDE
+.vscode/
+.idea/

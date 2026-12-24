@@ -1,6 +1,6 @@
 # Nexesis — Frontend
 
-The browser-based interface for Nexesis. Built with Next.js 16, React 19, TypeScript, and Tailwind CSS.
+Browser-based interface for Nexesis, built with Next.js 16, React 19, TypeScript, and Tailwind CSS.
 
 ## Tech stack
 
@@ -34,7 +34,9 @@ frontend/
 └── tsconfig.json
 ```
 
-## Getting started
+## Quick start (local dev)
+
+> **Before you begin:** make sure the backend stack is running. See the backend `README.md` for `docker compose` instructions.
 
 ### Prerequisites
 
@@ -53,10 +55,10 @@ npm ci
 cp .env.local.example .env.local
 ```
 
-Edit `.env.local`:
+Open `.env.local` and set the three variables for your local setup:
 
 ```dotenv
-# API origin — no trailing slash, no /api suffix
+# Backend API origin — no trailing slash, no /api suffix
 NEXT_PUBLIC_API_URL=http://localhost:8000
 
 # Documentation site origin
@@ -66,7 +68,7 @@ NEXT_PUBLIC_DOCS_URL=http://localhost:3001
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
-> `NEXT_PUBLIC_API_URL` must be the bare origin. The API client in `src/lib/api.ts` appends `/api/...` automatically.
+> The API client in `src/lib/api.ts` appends `/api/...` to every request automatically, so set `NEXT_PUBLIC_API_URL` to the bare origin only.
 
 ### 3. Start the development server
 
@@ -76,23 +78,24 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-The backend stack must be running separately. See the root `README.md` for `docker compose` instructions.
+---
 
-## Configure landing-page branding for a client
+## Run with Docker
 
-The public landing page reads its identity from one deployment-time configuration: `src/lib/brand.ts`. It is intentionally not tenant/domain detected at runtime.
+```bash
+docker build \
+  --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 \
+  --build-arg NEXT_PUBLIC_DOCS_URL=http://localhost:3001 \
+  -t nexesis-frontend .
 
-For a client demo or deployment:
+docker run -d -p 3000:3000 --name nexesis-frontend nexesis-frontend
+```
 
-1. Replace `public/branding/client-logo.webp` with the client's square logo asset. Keep the same filename, or update the `logo` and `favicon` paths in the config.
-2. Edit `src/lib/brand.ts` (`name`, `descriptor`, `tagline`, and `description`). The tagline uses a newline to set the two hero headline lines.
-3. Rebuild and redeploy the frontend. The Next.js build embeds the branding values, metadata, favicon, and social-card image.
+Open [http://localhost:3000](http://localhost:3000).
 
-Navigation, hero copy, CTA watermark, footer, product-tour header overlay, integration visualization, page metadata, and structured data all read from this shared configuration. No client-specific lotus artwork remains in the landing page.
+> `NEXT_PUBLIC_*` variables are baked in at build time. Pass the correct values as `--build-arg` for the target environment and rebuild when they change.
 
-The hero is intentionally a static, centered copy layout with no animated intelligence-core visual. The shared “What it does” capability orbit uses a brand-neutral 3D neural-brain visual at `public/branding/ai-thinking-brain.webp`; keep this product illustration consistent across client deployments while changing only the client logo and identity above.
-
-The starter branding is currently named **Nexesis**, based on the supplied logo asset filename; change `name` in `src/lib/brand.ts` to the client's approved product name before presenting it.
+---
 
 ## Available scripts
 
@@ -110,31 +113,21 @@ The starter branding is currently named **Nexesis**, based on the supplied logo 
 | `/`         | Landing page           |
 | `/login`    | Sign in                |
 | `/signup`   | Register               |
-| `/app/chat` | Chat workspace         |
+| `/app`      | Chat workspace         |
 | `/plugins`  | Integrations catalogue |
 | `/settings` | User settings          |
 | `/team`     | Team management        |
 
 ## Environment variables
 
-| Variable               | Required | Description                                                                                           |
-| ---------------------- | -------- | ----------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_API_URL`  | Yes      | Backend API origin (e.g. `http://localhost:8000`)                                                     |
-| `NEXT_PUBLIC_DOCS_URL` | No       | Documentation site origin                                                                             |
-| `NEXT_PUBLIC_SITE_URL` | No       | Frontend public origin for Open Graph metadata. Set manually in `.env.local`; not a Docker build arg. |
+| Variable                        | Required | Description                                                        |
+| ------------------------------- | -------- | ------------------------------------------------------------------ |
+| `NEXT_PUBLIC_API_URL`           | Yes      | Backend API origin (e.g. `http://localhost:8000`)                  |
+| `NEXT_PUBLIC_DOCS_URL`          | No       | Documentation site origin                                          |
+| `NEXT_PUBLIC_SITE_URL`          | No       | Frontend public origin for Open Graph metadata                     |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`| No       | Cloudflare Turnstile site key (bot protection on auth forms)       |
 
-`NEXT_PUBLIC_*` variables are embedded at build time. Rebuild the application when changing these values for a production deployment.
-
-## Docker
-
-The included `Dockerfile` produces a standalone Next.js image. Build arguments mirror the environment variables above:
-
-```bash
-docker build \
-  --build-arg NEXT_PUBLIC_API_URL=https://api.example.com \
-  --build-arg NEXT_PUBLIC_DOCS_URL=https://docs.example.com \
-  -t nexesis-frontend .
-```
+`NEXT_PUBLIC_*` variables are embedded at build time. Rebuild the application when changing any of these values for a production deployment.
 
 ## Security headers
 
@@ -145,3 +138,15 @@ docker build \
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `Permissions-Policy` — disables camera, microphone, geolocation, and payment
 - `Content-Security-Policy` — restricts scripts, styles, images, and connections to the app origin and configured API origin
+
+## Configure landing-page branding
+
+The landing page reads its identity from a single deployment-time file: `src/lib/brand.ts`. Identity is not detected at runtime from tenant or domain.
+
+To rebrand for a client demo or deployment:
+
+1. Replace `public/branding/client-logo.webp` with the client's square logo asset. Keep the same filename, or update the `logo` and `favicon` paths in `brand.ts`.
+2. Edit `src/lib/brand.ts` — set `name`, `descriptor`, `tagline`, and `description`. The tagline uses a newline character to split the two hero headline lines.
+3. Rebuild and redeploy. The Next.js build embeds branding values, metadata, favicon, and the social-card image.
+
+The default branding name is **Nexesis**. Update `name` in `src/lib/brand.ts` to the client's approved product name before presenting.

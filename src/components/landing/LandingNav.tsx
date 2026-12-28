@@ -6,6 +6,8 @@ import { Ico, ICON_EXT } from "./ui";
 import BrandLockup from "./BrandLockup";
 import { BRAND } from "@/lib/brand";
 import CommandPalette from "./CommandPalette";
+import { useTheme } from "@/components/ThemeProvider";
+import RegisterInterest, { openRegisterInterest } from "./RegisterInterest";
 
 const openPalette = () => window.dispatchEvent(new Event("wl:palette"));
 
@@ -24,6 +26,7 @@ export default function LandingNav() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const { authState } = useAuth();
+  const { toggle: toggleTheme } = useTheme();
   const authed = authState === "authenticated";
 
   useEffect(() => {
@@ -98,6 +101,21 @@ export default function LandingNav() {
             ))}
           </div>
 
+          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="lp-theme-toggle"
+            onClick={toggleTheme}
+            aria-label="Switch between light and dark theme"
+          >
+            <svg className="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+            </svg>
+            <svg className="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" />
+            </svg>
+          </button>
           <div className="lp-nav-actions">
             {authed ? (
               <Link
@@ -115,16 +133,18 @@ export default function LandingNav() {
                   className="lp-nav-link"
                   style={{ fontWeight: 600 }}
                 >
-                  Sign In
+                  Log in
                 </Link>
-                <Link
-                  href="/signup"
-                  target="_blank"
+                <button
+                  type="button"
+                  onClick={openRegisterInterest}
                   className="landing-btn-primary"
-                  style={{ padding: "9px 20px", fontSize: 13 }}
+                  aria-label="Register your interest"
+                  style={{ padding: "9px 18px", fontSize: 13, whiteSpace: "nowrap" }}
                 >
-                  Get Started
-                </Link>
+                  {/* The full label does not fit narrow desktop windows. */}
+                  Register<span className="hidden min-[1040px]:contents">&nbsp;your interest</span>
+                </button>
               </>
             )}
           </div>
@@ -149,6 +169,7 @@ export default function LandingNav() {
               />
             </svg>
           </button>
+          </div>
         </nav>
 
         {open && (
@@ -189,31 +210,37 @@ export default function LandingNav() {
                 /
               </kbd>
             </button>
-            <div className="h-px my-2 bg-white/10" />
+            <div className="h-px my-2 " style={{ background: "var(--lp-line)" }} />
             <div className="flex flex-col gap-2 p-1">
-              <Link
-                href={authed ? "/app" : "/signup"}
-                onClick={() => setOpen(false)}
-                className="landing-btn-primary"
-                style={{ padding: "13px 18px", fontSize: 14 }}
-              >
-                {authed ? "Open App" : "Get Started Free"}
-              </Link>
-              {!authed && (
-                <Link
-                  href="/login"
-                  onClick={() => setOpen(false)}
-                  className="landing-btn-secondary"
-                  style={{ padding: "13px 18px", fontSize: 14 }}
-                >
-                  Sign In
+              {authed && (
+                <Link href="/app" onClick={() => setOpen(false)} className="landing-btn-primary" style={{ padding: "13px 18px", fontSize: 14 }}>
+                  Open App
                 </Link>
+              )}
+              {!authed && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      openRegisterInterest();
+                    }}
+                    className="landing-btn-primary"
+                    style={{ padding: "13px 18px", fontSize: 14 }}
+                  >
+                    Register your interest
+                  </button>
+                  <Link href="/login" onClick={() => setOpen(false)} className="lp-sheet-link" style={{ textAlign: "center" }}>
+                    Log in
+                  </Link>
+                </>
               )}
             </div>
           </div>
         )}
       </header>
       <CommandPalette />
+      <RegisterInterest />
     </>
   );
 }

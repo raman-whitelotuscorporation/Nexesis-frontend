@@ -42,7 +42,7 @@ const SUGGESTIONS = [
   },
 ];
 
-export default function ChatEmptyState({ onOpenKB }: { onOpenKB: () => void }) {
+export default function ChatEmptyState({ onOpenKB, canUpload = true }: { onOpenKB: () => void; canUpload?: boolean }) {
   function inject(prompt: string) {
     dispatchAppEvent("chat:inject", prompt);
   }
@@ -101,7 +101,7 @@ export default function ChatEmptyState({ onOpenKB }: { onOpenKB: () => void }) {
       </div>
 
       {/* KB shortcut */}
-      <div className="animate-fade-up" style={{ animationDelay: "180ms", animationFillMode: "both" }}>
+      {canUpload && <div className="animate-fade-up" style={{ animationDelay: "180ms", animationFillMode: "both" }}>
         <button
           onClick={onOpenKB}
           className="hover-dashed-accent inline-flex items-center gap-2 text-xs font-medium px-4 py-2.5 rounded-xl"
@@ -112,7 +112,7 @@ export default function ChatEmptyState({ onOpenKB }: { onOpenKB: () => void }) {
           </svg>
           Add documents to knowledge base
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import "@fontsource-variable/inter";
 import "./landing.css";
 import "./landing-v2.css";
 import "./landing-wl.css";
+import "./landing-theme.css";
 import { BRAND, BRAND_PAGE_TITLE } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -30,8 +31,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#060814",
-  colorScheme: "dark",
 };
 
 export default function LandingLayout({ children }: { children: ReactNode }) {

@@ -12,7 +12,8 @@ import AppLoadingScreen from "@/components/AppLoadingScreen";
 const KnowledgeBase = lazy(() => import("@/components/KnowledgeBase"));
 const PluginsPage   = lazy(() => import("@/components/PluginsPage"));
 import type { IntegrationProvider } from "@/types/chat";
-import { getInitials, isAdmin } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
+import { useAuthorization } from "@/hooks/useAuthorization";
 import { useConnectedPlugins } from "@/hooks/useConnectedPlugins";
 import { useScrollManager } from "@/hooks/useScrollManager";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
@@ -28,6 +29,8 @@ export default function ChatPage() {
   const initialSessionId = typeof params.sessionId === "string" ? params.sessionId : "";
 
   const { user, authState } = useAuth();
+  const { can } = useAuthorization();
+  const canUploadDocuments = can("documents.create", "organization");
   const storeSetActive = useSessionStore((s) => s.setActiveSessionId);
 
   const setChatCallbacks   = useShellStore((s) => s.setChatCallbacks);
@@ -257,7 +260,7 @@ export default function ChatPage() {
       <div ref={scrollContainerRef} onScroll={handleScroll}
         className="flex-1 overflow-y-auto overflow-x-hidden chat-area">
         {isEmpty ? (
-          <ChatEmptyState onOpenKB={handleOpenKBFile} />
+          <ChatEmptyState onOpenKB={handleOpenKBFile} canUpload={canUploadDocuments} />
         ) : (
           <ChatMessageList
             messages={messages}
@@ -297,7 +300,7 @@ export default function ChatPage() {
           <ChatInput
             onSend={sendMessage} disabled={isStreaming} onStop={stopStreaming}
             connectedPlugins={connectedPlugins} onOpenPlugins={handleOpenPlugins}
-            onFileUpload={handleFileUpload}
+            onFileUpload={canUploadDocuments ? handleFileUpload : undefined}
           />
           <p className="text-center text-[11px] mt-2.5" style={{ color: "var(--text-muted)" }}>
             Nexesis can make mistakes. Verify important information.
@@ -307,7 +310,7 @@ export default function ChatPage() {
 
       {kbOpenTab && (
         <Suspense fallback={null}>
-          <KnowledgeBase onClose={handleCloseKB} isAdmin={isAdmin(user)} defaultTab={kbOpenTab} />
+          <KnowledgeBase onClose={handleCloseKB} defaultTab={kbOpenTab} />
         </Suspense>
       )}
       {pluginsOpen && (

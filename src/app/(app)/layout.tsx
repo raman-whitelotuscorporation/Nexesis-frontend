@@ -107,12 +107,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         onToggle={toggleSidebar}
         onMobileClose={() => setSidebarOpen(false)}
         user={user}
-        onLogout={logout}
         searchQuery={searchQuery}
         isLoadingSessions={!rawSessions && !!userId}
       />
 
-      <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+      <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
         <AppNavbar
           sidebarMode={sidebarMode}
           onToggleSidebar={toggleSidebar}

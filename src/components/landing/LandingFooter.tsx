@@ -20,7 +20,6 @@ const COLS: NavCol[] = [
     heading: "Account",
     links: [
       { label: "Sign In", href: "/login", external: true },
-      { label: "Get Started", href: "/signup", external: true },
       { label: "Open App", href: "/app", external: true },
     ],
   },
@@ -28,7 +27,7 @@ const COLS: NavCol[] = [
     heading: "Legal",
     links: [
       { label: "Privacy Policy", href: "#", disabled: true },
-      { label: "Terms of Service", href: "#", disabled: true },
+      { label: "Terms & Conditions", href: "/terms" },
     ],
   },
 ];
@@ -42,7 +41,7 @@ export default function LandingFooter() {
             <Link href="/" className="inline-flex items-center mb-4 group" aria-label={`${BRAND.name} home`}>
               <BrandLockup size={38} />
             </Link>
-            <p className="text-sm leading-relaxed max-w-xs" style={{ color: "rgba(255,255,255,.55)" }}>
+            <p className="text-sm leading-relaxed max-w-xs" style={{ color: "rgba(var(--lp-ink),.62)" }}>
               AI assistant for businesses. Ask questions across your company documents and connected tools in one conversational interface.
             </p>
           </div>

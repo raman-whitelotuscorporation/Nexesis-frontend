@@ -83,7 +83,7 @@ async function withTokenRefresh(makeRequest: () => Promise<Response>): Promise<R
 // Endpoints where a 401-after-refresh means the session is truly gone.
 // Peripheral endpoints (integrations/status, etc.) returning 401 should NOT
 // trigger a global sign-out — they may have their own auth issues.
-const AUTH_SENSITIVE_PATHS = ["/api/profile", "/api/session", "/api/chat", "/api/rag", "/api/organizations", "/api/memory"];
+const AUTH_SENSITIVE_PATHS = ["/api/profile", "/api/session", "/api/chat", "/api/rag", "/api/organizations", "/api/rbac", "/api/memory"];
 
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const makeRequest = () =>
@@ -117,10 +117,21 @@ export async function logout(refreshToken?: string): Promise<void> {
   clearTokens();
 }
 
+export async function fetchTermsVersion(): Promise<string> {
+  const res = await fetch(`${BASE_URL}/api/auth/terms-version`, { credentials: "include" });
+  if (!res.ok) throw new Error("Could not load the current Terms & Conditions version.");
+  const data = await res.json();
+  const version = typeof data?.terms_version === "string" ? data.terms_version.trim() : "";
+  if (!version) throw new Error("The current Terms & Conditions version is unavailable.");
+  return version;
+}
+
 export async function register(
   email: string,
   displayName: string,
   password: string,
+  termsAccepted: boolean,
+  termsVersion: string,
   organizationName?: string,
   inviteToken?: string,
   captchaToken?: string,
@@ -132,6 +143,8 @@ export async function register(
       email,
       display_name: displayName,
       password,
+      terms_accepted: termsAccepted,
+      terms_version: termsVersion,
       ...(organizationName ? { organization_name: organizationName } : {}),
       ...(inviteToken ? { invite_token: inviteToken } : {}),
       ...(captchaToken ? { captcha_token: captchaToken } : {}),
@@ -528,6 +541,359 @@ export async function publishDocument(docId: string, published = true): Promise<
   return data as KBDocument;
 }
 
+export type RbacScopeType = "platform" | "organization" | "team" | "resource";
+export type DocumentVisibility = "private" | "team" | "organization" | "public";
+
+export interface PermissionGrant {
+  key: string;
+  scope_type: RbacScopeType;
+  description?: string;
+}
+
+export interface RbacRole {
+  id: number;
+  key: string;
+  name: string;
+  description: string | null;
+  scope_type: "platform" | "organization";
+  authority_level: number;
+  is_system: boolean;
+  is_active: boolean;
+  can_assign_organization?: boolean;
+  can_assign_scope?: boolean;
+  can_update?: boolean;
+  permissions: PermissionGrant[];
+}
+
+export interface RbacPermission {
+  key: string;
+  resource: string;
+  action: string;
+  description: string;
+  grantable_scopes: Array<"organization" | "team" | "resource">;
+}
+
+export interface AuthorizationAssignment {
+  assignment_id: number;
+  assignment_scope_type: RbacScopeType;
+  assignment_scope_id: string;
+  role_key: string;
+  role_name: string;
+  authority_level: number;
+  permissions: PermissionGrant[];
+}
+
+export interface AuthorizationSnapshot {
+  user_id: string;
+  tenant_id: string;
+  assignments: AuthorizationAssignment[];
+  direct_grants?: Array<PermissionGrant & { scope_id: string }>;
+}
+
+export interface PermissionRequestOption {
+  permission_key: string;
+  description: string;
+  resource: string;
+  action: string;
+  scope_type: "organization" | "team";
+  scope_id: string;
+  scope_name: string;
+}
+
+export interface PermissionAccessRequest {
+  request_id: number;
+  permission_key: string;
+  description: string;
+  scope_type: "organization" | "team";
+  scope_id: string;
+  reason: string;
+  status: "pending" | "approved" | "rejected";
+  requested_at: string;
+  decided_at: string | null;
+}
+
+export interface OrganizationActivityEvent {
+  event_id: number;
+  actor_name: string;
+  action: string;
+  resource_type: string;
+  resource_name: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PendingPermissionAccessRequest {
+  request_id: number;
+  user_id: string;
+  requester_name: string;
+  permission_key: string;
+  description: string;
+  scope_type: "organization" | "team";
+  scope_id: string;
+  reason: string;
+  requested_at: string;
+}
+
+export interface RbacTeam {
+  team_id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  is_creator?: boolean;
+  created_at?: string;
+}
+
+export interface TeamMember {
+  user_id: string;
+  email: string;
+  display_name: string;
+  joined_at: string;
+  roles?: Array<{ role_id: number; role_key: string; role_name: string; authority_level: number }>;
+}
+
+export interface TeamMembershipRequest {
+  request_id: number;
+  user_id: string;
+  display_name: string;
+  requested_at: string;
+}
+
+export type TeamEligibleMember = Pick<TeamMember, "user_id" | "email" | "display_name">;
+
+export interface PlatformOrganization {
+  tenant_id: string;
+  name: string;
+  slug: string;
+  owner_user_id: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PlatformOrganizationMember {
+  user_id: string;
+  email: string;
+  display_name: string;
+  legacy_role: string;
+  membership_role: string;
+  is_active: boolean;
+  is_owner: boolean;
+  rbac_roles?: Array<{ role_id: number; key: string; name: string; authority_level: number }>;
+}
+
+export interface PlatformRoleAssignment {
+  assignment_id: number;
+  user_id: string;
+  email: string;
+  display_name: string;
+  role_id: number;
+  role_key: string;
+  role_name: string;
+  authority_level: number;
+}
+
+async function rbacRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await authFetch(`${BASE_URL}/api/rbac${path}`, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(apiError(body as Record<string, unknown>, `Access control request failed (HTTP ${res.status})`));
+  return body as T;
+}
+
+const jsonRequest = (method: string, value: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(value),
+});
+
+export function fetchMyAuthorization(): Promise<AuthorizationSnapshot> {
+  return rbacRequest<AuthorizationSnapshot>("/me");
+}
+
+export function fetchPermissionRequestOptions(): Promise<PermissionRequestOption[]> {
+  return rbacRequest<PermissionRequestOption[]>("/me/access-requests/options");
+}
+
+export function fetchMyPermissionAccessRequests(): Promise<PermissionAccessRequest[]> {
+  return rbacRequest<PermissionAccessRequest[]>("/me/access-requests");
+}
+
+export function createPermissionAccessRequest(value: Pick<PermissionRequestOption, "permission_key" | "scope_type" | "scope_id"> & { reason: string }): Promise<{ request_id: number; status: string }> {
+  return rbacRequest("/me/access-requests", jsonRequest("POST", value));
+}
+
+export function fetchOrganizationActivity(): Promise<{ events: OrganizationActivityEvent[]; pending_requests: PendingPermissionAccessRequest[] }> {
+  return rbacRequest("/activity");
+}
+
+export function resolvePermissionAccessRequest(requestId: number, decision: "approve" | "reject"): Promise<{ request_id: number; status: string }> {
+  return rbacRequest(`/access-requests/${requestId}/resolve`, jsonRequest("POST", { decision }));
+}
+
+export function fetchRbacRoles(scope?: { scope_type?: "organization" | "team"; scope_id?: string }): Promise<RbacRole[]> {
+  const query = new URLSearchParams();
+  if (scope?.scope_type) query.set("scope_type", scope.scope_type);
+  if (scope?.scope_id) query.set("scope_id", scope.scope_id);
+  const search = query.toString();
+  return rbacRequest<RbacRole[]>(`/roles${search ? `?${search}` : ""}`);
+}
+
+export function fetchRbacPermissions(): Promise<RbacPermission[]> {
+  return rbacRequest<RbacPermission[]>("/permissions");
+}
+
+export function registerRbacPermission(value: { resource: string; action: string; description?: string }): Promise<RbacPermission> {
+  return rbacRequest<RbacPermission>("/permissions", jsonRequest("POST", value));
+}
+
+export function createRbacRole(value: { key: string; name: string; description?: string; authority_level: number; permissions: PermissionGrant[] }): Promise<RbacRole> {
+  return rbacRequest<RbacRole>("/roles", jsonRequest("POST", value));
+}
+
+export function updateRbacRole(roleId: number, value: Partial<Pick<RbacRole, "name" | "description" | "authority_level" | "permissions">>): Promise<RbacRole> {
+  return rbacRequest<RbacRole>(`/roles/${roleId}`, jsonRequest("PUT", value));
+}
+
+export function deactivateRbacRole(roleId: number): Promise<{ role_id: number; is_active: false }> {
+  return rbacRequest(`/roles/${roleId}`, { method: "DELETE" });
+}
+
+export function assignRbacRole(value: { target_user_id: string; role_id: number; scope_type: "organization" | "team" | "resource"; scope_id?: string }): Promise<{ assignment_id: number }> {
+  return rbacRequest("/assignments", jsonRequest("POST", value));
+}
+
+export function revokeRbacRole(value: { target_user_id: string; role_id: number; scope_type: "organization" | "team" | "resource"; scope_id?: string }): Promise<{ revoked: boolean }> {
+  return rbacRequest("/assignments", jsonRequest("DELETE", value));
+}
+
+export function fetchTeams(): Promise<RbacTeam[]> {
+  return rbacRequest<RbacTeam[]>("/teams");
+}
+
+export function createTeam(name: string, description?: string): Promise<RbacTeam> {
+  return rbacRequest("/teams", jsonRequest("POST", { name, description }));
+}
+
+export function updateTeam(teamId: string, name: string, description?: string): Promise<RbacTeam> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}`, jsonRequest("PUT", { name, description }));
+}
+
+export function deactivateTeam(teamId: string): Promise<{ team_id: string; deleted: boolean }> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}`, { method: "DELETE" });
+}
+
+export function fetchTeamMembers(teamId: string): Promise<TeamMember[]> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/members`);
+}
+
+export function fetchTeamEligibleMembers(teamId: string): Promise<TeamEligibleMember[]> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/eligible-members`);
+}
+
+export function addTeamMember(teamId: string, targetUserId: string): Promise<{ team_id: string; user_id: string; role_id: number | null; role_key: string | null }> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/members`, jsonRequest("POST", { target_user_id: targetUserId }));
+}
+
+export function removeTeamMember(teamId: string, userId: string): Promise<{ removed: boolean }> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" });
+}
+
+export function fetchTeamMembershipRequests(teamId: string): Promise<TeamMembershipRequest[]> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/membership-requests`);
+}
+
+export function resolveTeamMembershipRequest(teamId: string, requestId: number, decision: "approve" | "reject"): Promise<{ status: string }> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/membership-requests/${requestId}/${decision}`, { method: "POST" });
+}
+
+export function requestTeamMembership(teamId: string): Promise<{ status: string }> {
+  return rbacRequest(`/teams/${encodeURIComponent(teamId)}/membership-requests`, { method: "POST" });
+}
+
+export function setDocumentVisibility(docId: string, value: {
+  visibility: DocumentVisibility;
+  team_ids?: string[];
+  user_ids?: string[];
+  permission_key?: "documents.view" | "documents.update" | "documents.delete";
+}): Promise<KBDocument> {
+  return authFetch(`${BASE_URL}/api/rag/document/${encodeURIComponent(docId)}/visibility`, jsonRequest("PUT", value))
+    .then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(apiError(body as Record<string, unknown>, `Visibility update failed (HTTP ${res.status})`));
+      return body as KBDocument;
+    });
+}
+
+export interface DocumentVisibilityDetails {
+  doc_id: string;
+  visibility: DocumentVisibility;
+  team_ids: string[];
+  user_ids: string[];
+  permission_key: "documents.view" | "documents.update" | "documents.delete";
+}
+
+export function fetchDocumentVisibility(docId: string): Promise<DocumentVisibilityDetails> {
+  return authFetch(`${BASE_URL}/api/rag/document/${encodeURIComponent(docId)}/visibility`).then(async (res) => {
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(apiError(body as Record<string, unknown>, `Visibility access failed (HTTP ${res.status})`));
+    return body as DocumentVisibilityDetails;
+  });
+}
+
+export function fetchPlatformOrganizations(): Promise<PlatformOrganization[]> {
+  return rbacRequest("/platform/organizations");
+}
+
+export function fetchPlatformRoles(): Promise<RbacRole[]> {
+  return rbacRequest("/platform/roles");
+}
+
+export function fetchPlatformAssignments(): Promise<PlatformRoleAssignment[]> {
+  return rbacRequest("/platform/assignments");
+}
+
+export function assignPlatformSystemRole(targetUserEmail: string, roleId: number): Promise<{ assignment_id: number; role_key: string }> {
+  return rbacRequest("/platform/assignments", jsonRequest("POST", { target_user_email: targetUserEmail, role_id: roleId }));
+}
+
+export function revokePlatformSystemRole(targetUserEmail: string, roleId: number): Promise<{ revoked: boolean }> {
+  return rbacRequest("/platform/assignments", jsonRequest("DELETE", { target_user_email: targetUserEmail, role_id: roleId }));
+}
+
+export function createPlatformOrganization(name: string, ownerEmail: string): Promise<{ tenant_id: string; name: string; slug: string; is_active: boolean; owner_invitation: { email: string; expires_at: string; invite_token: string } }> {
+  return rbacRequest("/platform/organizations", jsonRequest("POST", { name, owner_email: ownerEmail }));
+}
+
+export function updatePlatformOrganization(organizationId: string, value: { name?: string; is_active?: boolean }): Promise<PlatformOrganization> {
+  return rbacRequest(`/platform/organizations/${encodeURIComponent(organizationId)}`, jsonRequest("PUT", value));
+}
+
+export function fetchPlatformOrganizationMembers(organizationId: string): Promise<PlatformOrganizationMember[]> {
+  return rbacRequest(`/platform/organizations/${encodeURIComponent(organizationId)}/members`);
+}
+
+export function fetchPlatformOrganizationRoles(organizationId: string): Promise<RbacRole[]> {
+  return rbacRequest(`/platform/organizations/${encodeURIComponent(organizationId)}/roles`);
+}
+
+export function transferPlatformOrganizationOwner(organizationId: string, ownerUserId: string): Promise<{ owner_user_id: string }> {
+  return rbacRequest(`/platform/organizations/${encodeURIComponent(organizationId)}/owner`, jsonRequest("PUT", { owner_user_id: ownerUserId }));
+}
+
+export function platformAssignRole(organizationId: string, value: { target_user_id: string; role_id: number; scope_type: "organization" | "team" | "resource"; scope_id?: string }): Promise<{ assignment_id: number }> {
+  return rbacRequest(`/platform/organizations/${encodeURIComponent(organizationId)}/assignments`, jsonRequest("POST", value));
+}
+
+export function platformRevokeRole(organizationId: string, value: { target_user_id: string; role_id: number; scope_type: "organization" | "team" | "resource"; scope_id?: string }): Promise<{ revoked: boolean }> {
+  return rbacRequest(`/platform/organizations/${encodeURIComponent(organizationId)}/assignments`, jsonRequest("DELETE", value));
+}
+
+export function grantPlatformRolePermissions(roleId: number, permissions: PermissionGrant[]): Promise<{ role_id: number; granted: string[] }> {
+  return rbacRequest(`/platform/roles/${roleId}/permissions`, jsonRequest("POST", { permissions }));
+}
+
+export function revokePlatformRolePermissions(roleId: number, permissions: PermissionGrant[]): Promise<{ role_id: number; revoked: string[] }> {
+  return rbacRequest(`/platform/roles/${roleId}/permissions`, jsonRequest("DELETE", { permissions }));
+}
+
 // ── Organization workspace and membership ────────────────────────────────────
 
 export interface OrganizationSummary {
@@ -548,14 +914,42 @@ export interface OrganizationMember {
   is_active: boolean;
   joined_at: string;
   is_owner: boolean;
+  rbac_roles?: Array<{ role_id: number; key: string; name: string; authority_level: number }>;
 }
 
 export interface OrganizationInvitation {
   invitation_id: number;
   email: string;
-  role: "MEMBER";
+  role: string;
+  role_id: number | null;
   expires_at: string;
   created_at: string;
+}
+
+export type OrganizationAnalyticsRange = "7d" | "30d" | "90d" | "all";
+
+export interface OrganizationTokenUsageSummary {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cached_tokens: number;
+  model_calls: number;
+  chat_turns: number;
+  members_with_usage: number;
+  usage_unavailable_calls: number;
+  usage_partial_calls: number;
+  usage_data_completeness: "complete" | "incomplete" | "no_data";
+}
+
+export interface OrganizationTokenUsageAnalytics {
+  organisation: { tenant_id: string; name: string };
+  range: OrganizationAnalyticsRange;
+  tracking_started_at: string | null;
+  all_time: OrganizationTokenUsageSummary;
+  selected_period: OrganizationTokenUsageSummary;
+  time_series: Array<{ date: string; input_tokens: number; output_tokens: number; total_tokens: number; model_calls: number }>;
+  members: Array<{ user_id: string; member_name: string; input_tokens: number; output_tokens: number; total_tokens: number; model_calls: number }>;
+  models: Array<{ provider: string; model: string; input_tokens: number; output_tokens: number; total_tokens: number; model_calls: number }>;
 }
 
 async function organizationRequest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -569,6 +963,33 @@ export function fetchOrganization(): Promise<OrganizationSummary> {
   return organizationRequest<OrganizationSummary>("/me");
 }
 
+export function transferOrganizationOwnership(targetUserId: string): Promise<{ tenant_id: string; owner_user_id: string }> {
+  return organizationRequest<{ tenant_id: string; owner_user_id: string }>("/owner", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_user_id: targetUserId }),
+  });
+}
+
+export function closeOrganization(): Promise<{ tenant_id: string; is_active: false }> {
+  return organizationRequest<{ tenant_id: string; is_active: false }>("/close", { method: "POST" });
+}
+
+export async function deleteMyAccount(currentPassword: string): Promise<void> {
+  const res = await authFetch(`${BASE_URL}/api/profile`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ current_password: currentPassword, confirmation: "DELETE" }),
+  });
+  if (res.status === 204) return;
+  const body = await res.json().catch(() => ({}));
+  throw new Error(apiError(body as Record<string, unknown>, `HTTP ${res.status}`));
+}
+
+export function fetchOrganizationTokenUsage(range: OrganizationAnalyticsRange): Promise<OrganizationTokenUsageAnalytics> {
+  return organizationRequest<OrganizationTokenUsageAnalytics>(`/analytics/token-usage?range=${encodeURIComponent(range)}`);
+}
+
 export function fetchOrganizationMembers(): Promise<OrganizationMember[]> {
   return organizationRequest<OrganizationMember[]>("/members");
 }
@@ -577,19 +998,19 @@ export function fetchOrganizationInvitations(): Promise<OrganizationInvitation[]
   return organizationRequest<OrganizationInvitation[]>("/invitations");
 }
 
-export function inviteOrganizationMember(email: string, role: "MEMBER") {
+export function inviteOrganizationMember(email: string, roleId: number) {
   return organizationRequest<OrganizationInvitation & { invite_token: string }>("/invitations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, role }),
+    body: JSON.stringify({ email, role_id: roleId }),
   });
 }
 
-export function updateOrganizationMemberRole(userId: string, role: "ADMIN" | "MEMBER") {
+export function updateOrganizationMemberRole(userId: string, roleId: number) {
   return organizationRequest<{ user_id: string; role: string; auth_version: number }>(`/members/${encodeURIComponent(userId)}/role`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ role }),
+    body: JSON.stringify({ role_id: roleId }),
   });
 }
 

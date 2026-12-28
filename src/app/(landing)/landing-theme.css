@@ -1,0 +1,116 @@
+/* Theme tokens for the landing page. html.dark is the class ThemeProvider toggles. */
+:root {
+  --lp-brand: 99,102,241;
+  --lp-a: #6366f1;
+  --lp-a2: #8b5cf6;
+  --lp-a-soft: #4f46e5;
+  --lp-bg: #f7f8fc;
+  --lp-s1: #ffffff;
+  --lp-s2: #eef0fb;
+  --lp-s3: #f8f9fd;
+  --lp-s4: #ffffff;
+  --lp-s5: #eceefa;
+  --lp-s6: #eef0f8;
+  --lp-s7: #ffffff;
+  --lp-s8: #f3f4f9;
+  --lp-s9: #ffffff;
+  --lp-ink: 17,24,39;
+  --lp-r7: 255,255,255;
+  --lp-shade: .18;
+  --lp-tf3efff: #4338ca;
+  --lp-tcfc6ff: #4338ca;
+  --lp-tb4a9ff: #4338ca;
+  --lp-tcbc4ff: #4338ca;
+  --lp-tc9c1ff: #4338ca;
+  --lp-tcfc8ff: #4338ca;
+  --lp-tddd7ff: #4338ca;
+  --lp-td9d3ff: #4338ca;
+  --lp-tc4b5fd: #4338ca;
+  --lp-tb9d6ff: #1d4ed8;
+  --lp-t6ee7b7: #047857;
+  --lp-t4ade80: #15803d;
+  --lp-tfbbf24: #a16207;
+  --lp-tfb7185: #be123c;
+  --lp-t7dd3fc: #0369a1;
+  --lp-ta99dff: #4338ca;
+  --lp-strong: #111827;
+  --lp-r8: 224,231,255;
+  --lp-r2: 255,255,255;
+  --lp-r3: 255,255,255;
+  --lp-r1: 255,255,255;
+  --lp-r4: 255,255,255;
+  --lp-r5: 247,248,252;
+  --lp-r6: 255,255,255;
+}
+html.dark {
+  --lp-brand: 129,140,248;
+  --lp-a: #6366f1;
+  --lp-a2: #8b5cf6;
+  --lp-a-soft: #a5b4fc;
+  --lp-bg: #0f1117;
+  --lp-s1: #161b27;
+  --lp-s2: #131722;
+  --lp-s3: #141925;
+  --lp-s4: #161b27;
+  --lp-s5: #1e2433;
+  --lp-s6: #0b0d12;
+  --lp-s7: #1e2433;
+  --lp-s8: #1e2433;
+  --lp-s9: #161b27;
+  --lp-ink: 255,255,255;
+  --lp-r7: 15,17,23;
+  --lp-shade: 1;
+  --lp-tf3efff: #e0e7ff;
+  --lp-tcfc6ff: #a5b4fc;
+  --lp-tb4a9ff: #a5b4fc;
+  --lp-tcbc4ff: #a5b4fc;
+  --lp-tc9c1ff: #a5b4fc;
+  --lp-tcfc8ff: #a5b4fc;
+  --lp-tddd7ff: #a5b4fc;
+  --lp-td9d3ff: #a5b4fc;
+  --lp-tc4b5fd: #a5b4fc;
+  --lp-tb9d6ff: #b9d6ff;
+  --lp-t6ee7b7: #6ee7b7;
+  --lp-t4ade80: #4ade80;
+  --lp-tfbbf24: #fbbf24;
+  --lp-tfb7185: #fb7185;
+  --lp-t7dd3fc: #7dd3fc;
+  --lp-ta99dff: #a5b4fc;
+  --lp-strong: #f4f5f8;
+  --lp-r8: 35,40,75;
+  --lp-r2: 22,27,39;
+  --lp-r3: 22,27,39;
+  --lp-r1: 15,17,23;
+  --lp-r4: 30,36,51;
+  --lp-r5: 22,27,39;
+  --lp-r6: 30,36,51;
+}
+html:not(.dark) .landing { --lp-line: rgba(30,27,75,.11); --lp-line-strong: rgba(30,27,75,.18); color-scheme: light; }
+html.dark .landing { color-scheme: dark; }
+html:not(.dark) .landing :is(.wl-chip, .wl-tour-btn, .wl-graph-pick).is-active { background: #5b47d6; color: #fff; }
+html:not(.dark) .landing :is(.lp-glass, .wl-card) { background-color: #fff; }
+html:not(.dark) .landing::after { display: none; }
+html:not(.dark):has(.landing) { scrollbar-color: #c4bff0 #f7f7fd; }
+
+.lp-theme-toggle { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 12px; border: 1px solid var(--lp-line); color: inherit; }
+.lp-theme-toggle:hover { border-color: var(--lp-line-strong); }
+.lp-theme-toggle svg { width: 17px; height: 17px; }
+.lp-theme-toggle .moon, html.dark .lp-theme-toggle .sun { display: block; }
+.lp-theme-toggle .sun, html.dark .lp-theme-toggle .moon { display: none; }
+
+/* Theme button: explicit colour so the icon never disappears */
+.landing .lp-theme-toggle { color: var(--lp-strong); background: rgba(var(--lp-ink), .04); }
+
+/* Light mode: white cards, app borders, soft indigo-tinted depth */
+html:not(.dark) .landing { --lp-line: #e5e7eb; --lp-line-strong: #d1d5db; }
+html:not(.dark) .landing :is(.lp-glass, .wl-card, .hero-proof, .wl-stage, .wl-graph-panel, .wl-console, .wl-pick) {
+  border-color: #e5e7eb; box-shadow: 0 1px 2px rgba(17,24,39,.05), 0 18px 40px -24px rgba(49,46,129,.22); }
+html:not(.dark) .landing :is(.hero-proof, .lp-glass, .wl-card) { background-color: #fff; }
+html:not(.dark) .landing :is(.lp-glass, .wl-card):hover { border-color: #a5b4fc; }
+html:not(.dark) .landing .lp-glow { opacity: .28; }
+html:not(.dark) .landing .hero-gradient-text { background-image: linear-gradient(110deg, #4f46e5 0%, #7c3aed 52%, #0e7490 100%); }
+html:not(.dark) .landing :is(.hero-logos, .lp-stack) span { border-color: #e5e7eb; box-shadow: 0 4px 12px -6px rgba(17,24,39,.2); }
+html:not(.dark) .landing .capability-orbit__node { color: #3730a3; background: #fff; border-color: #e0e7ff; box-shadow: 0 10px 24px -12px rgba(49,46,129,.35); }
+html:not(.dark) .landing .capability-orbit__node span { background: #eef2ff; }
+html:not(.dark) .landing .capability-orbit__node.is-active { color: #fff; background: linear-gradient(135deg, #6366f1, #8b5cf6); border-color: #6366f1; }
+html:not(.dark) .landing .capability-orbit__node.is-active span { background: rgba(255,255,255,.18); }

@@ -198,6 +198,9 @@ export default function ContextGraph() {
 
     const draw = () => {
       ctx.clearRect(0, 0, W, H);
+      const css = getComputedStyle(document.documentElement);
+      const ink = css.getPropertyValue("--lp-ink").trim();
+      const strong = css.getPropertyValue("--lp-strong").trim();
       const f = focusRef.current;
       const near = f >= 0 ? new Set([f, ...ADJ[f]]) : null;
 
@@ -207,7 +210,7 @@ export default function ContextGraph() {
         ctx.moveTo(px[a], py[a]);
         ctx.lineTo(px[b], py[b]);
         ctx.lineWidth = hot ? 1.8 : 1;
-        ctx.strokeStyle = hot ? "rgba(249,168,212,.85)" : f >= 0 ? "rgba(255,255,255,.04)" : "rgba(255,255,255,.1)";
+        ctx.strokeStyle = hot ? "rgba(249,168,212,.85)" : f >= 0 ? `rgba(${ink},.06)` : `rgba(${ink},.16)`;
         ctx.stroke();
       });
 
@@ -222,7 +225,7 @@ export default function ContextGraph() {
         ctx.fill();
         ctx.beginPath();
         ctx.arc(x, y, f >= 0 ? 3 : 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = "#fff";
+        ctx.fillStyle = strong;
         ctx.fill();
       });
 
@@ -243,12 +246,12 @@ export default function ContextGraph() {
         ctx.fill();
         if (i === f) {
           ctx.lineWidth = 2;
-          ctx.strokeStyle = "#fff";
+          ctx.strokeStyle = strong;
           ctx.stroke();
         }
         ctx.font = `${i === f ? 700 : 500} 11px ui-monospace, SFMono-Regular, Menlo, monospace`;
         ctx.textAlign = "center";
-        ctx.fillStyle = dim ? "rgba(255,255,255,.5)" : i === f ? "#fff" : "rgba(255,255,255,.72)";
+        ctx.fillStyle = dim ? `rgba(${ink},.5)` : i === f ? strong : `rgba(${ink},.78)`;
         ctx.fillText(n.id, px[i], py[i] + r + 15);
         ctx.globalAlpha = 1;
       });

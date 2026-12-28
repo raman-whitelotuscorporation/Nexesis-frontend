@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { openRegisterInterest } from "./RegisterInterest";
 
 interface Item {
   id: string;
@@ -23,7 +24,7 @@ const SECTIONS: [string, string, string][] = [
 
 /**
  * ⌘K / Ctrl+K (or "/") opens a command menu, the same shortcut the real app uses.
- * Jump to a section, go to sign-up, or type any question and send it to the demo.
+ * Jump to a section, register interest, or type any question and send it to the demo.
  */
 export default function CommandPalette() {
   const router = useRouter();
@@ -112,12 +113,14 @@ export default function CommandPalette() {
     if (!q || hay.includes(q.toLowerCase())) items.push({ id, label, hint, kind: "Jump", run: jump(id) });
   });
   [
-    ["signup", "Get started free", "Create your workspace", "/signup"],
     ["login", "Sign in", "Open your workspace", "/login"],
   ].forEach(([id, label, hint, href]) => {
     if (!q || `${label} ${hint}`.toLowerCase().includes(q.toLowerCase()))
       items.push({ id, label, hint, kind: "Go", run: go(href) });
   });
+
+  if (!q || "register your interest".includes(q.toLowerCase()))
+    items.push({ id: "interest", label: "Register your interest", hint: "Tell us about your firm", kind: "Go", run: () => { close(); setTimeout(openRegisterInterest, 30); } });
 
   // A real match should win Enter; "Ask the demo" leads only when nothing else matches.
   if (askItem) {

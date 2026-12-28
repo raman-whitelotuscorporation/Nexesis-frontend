@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useCallback, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import type { User } from "@/types/chat";
@@ -8,6 +8,15 @@ import { useTheme } from "@/components/ThemeProvider";
 import { FormField, FormInput } from "@/components/FormField";
 import { ACCENTS, FONT_MAP, DENSITY_MAP } from "@/lib/theme";
 import { getInitials } from "@/lib/utils";
+import {
+  closeOrganization,
+  deleteMyAccount,
+  fetchOrganization,
+  fetchOrganizationMembers,
+  transferOrganizationOwnership,
+  type OrganizationMember,
+  type OrganizationSummary,
+} from "@/lib/api";
 
 type Tab = "profile" | "security" | "appearance" | "notifications";
 
@@ -104,17 +113,22 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 // ── Profile tab ───────────────────────────────────────────────────────────────
-function ProfileTab({ user, onUpdateProfile }: {
+function ProfileTab({ user, onUpdateProfile, onLogout }: {
   user: User;
   onUpdateProfile: (name?: string, avatar?: string) => Promise<User>;
+  onLogout: () => Promise<void>;
 }) {
   const [displayName, setDisplayName] = useState(user.display_name);
   const [avatarUrl, setAvatarUrl] = useState(user.avatar_url ?? "");
+  const [savedName, setSavedName] = useState(user.display_name);
+  const [savedAvatar, setSavedAvatar] = useState(user.avatar_url ?? "");
+  const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<FormMsg | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   const initials = getInitials(user.display_name);
+  const hasChanges = displayName.trim() !== savedName || avatarUrl !== savedAvatar;
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -126,9 +140,18 @@ function ProfileTab({ user, onUpdateProfile }: {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!hasChanges) return;
     setSaving(true); setMsg(null);
     try {
-      await onUpdateProfile(displayName.trim() || undefined, avatarUrl.trim() || undefined);
+      const updated = await onUpdateProfile(
+        displayName.trim() !== savedName ? displayName.trim() : undefined,
+        avatarUrl !== savedAvatar ? avatarUrl.trim() : undefined,
+      );
+      setDisplayName(updated.display_name);
+      setAvatarUrl(updated.avatar_url ?? "");
+      setSavedName(updated.display_name);
+      setSavedAvatar(updated.avatar_url ?? "");
+      setEditingName(false);
       setMsg({ type: "ok", text: "Profile updated successfully" });
     } catch (err) {
       setMsg({ type: "err", text: err instanceof Error ? err.message : "Failed to update profile" });
@@ -192,7 +215,17 @@ function ProfileTab({ user, onUpdateProfile }: {
           </div>
 
           <FormField label="Display name" htmlFor="settings-display-name">
-            <FormInput id="settings-display-name" value={displayName} onChange={setDisplayName} placeholder="Your name" />
+            <div className="flex gap-2">
+              <FormInput id="settings-display-name" value={displayName} onChange={setDisplayName} placeholder="Your name" disabled={!editingName} />
+              <button type="button" onClick={() => {
+                if (editingName) {
+                  setDisplayName(savedName);
+                  setEditingName(false);
+                } else setEditingName(true);
+              }} className="rounded-xl px-3 text-sm font-medium" style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}>
+                {editingName ? "Cancel" : "Edit"}
+              </button>
+            </div>
           </FormField>
 
           <FormField label="Email address" htmlFor="settings-email">
@@ -203,13 +236,26 @@ function ProfileTab({ user, onUpdateProfile }: {
             <FormInput id="settings-account-id" value={user.user_id} disabled />
           </FormField>
 
-          <div className="flex justify-end pt-1">
-            <SaveBtn loading={saving} />
-          </div>
+          {hasChanges && <div className="flex justify-end pt-1"><SaveBtn loading={saving} /></div>}
         </form>
       </Section>
+      <SignOutSection onLogout={onLogout} />
     </div>
   );
+}
+
+function SignOutSection({ onLogout }: { onLogout: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return <Section title="End this session">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>Sign out of Nexesis</p><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>You can sign back in at any time.</p>{error && <p role="alert" className="mt-2 text-xs text-red-400">{error}</p>}</div>
+      <button type="button" disabled={saving} onClick={async () => {
+        setSaving(true); setError(null);
+        try { await onLogout(); } catch (err) { setError(err instanceof Error ? err.message : "Unable to sign out"); setSaving(false); }
+      }} className="rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-semibold text-red-400 transition-colors hover:bg-red-500/10 disabled:opacity-50">{saving ? "Signing out…" : "Sign out"}</button>
+    </div>
+  </Section>;
 }
 
 // ── Security tab ──────────────────────────────────────────────────────────────
@@ -279,8 +325,120 @@ function SecurityTab({ onChangePassword }: {
           </span>
         </div>
       </Section>
+      <AccountActionsSection />
     </div>
   );
+}
+
+function AccountActionsSection() {
+  const { user, logout } = useAuth();
+  const [organization, setOrganization] = useState<OrganizationSummary | null>(null);
+  const [members, setMembers] = useState<OrganizationMember[]>([]);
+  const [loadingOrganization, setLoadingOrganization] = useState(true);
+  const [selectedOwner, setSelectedOwner] = useState("");
+  const [closeConfirmation, setCloseConfirmation] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [confirmText, setConfirmText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<FormMsg | null>(null);
+
+  const refreshOrganization = useCallback(async () => {
+    setLoadingOrganization(true);
+    try {
+      const org = await fetchOrganization();
+      setOrganization(org);
+      if (user && org.owner_user_id === user.user_id) {
+        const people = await fetchOrganizationMembers();
+        setMembers(people.filter((person) => person.is_active));
+      } else setMembers([]);
+    } catch (error) {
+      setMessage({ type: "err", text: error instanceof Error ? error.message : "Organisation details could not be loaded" });
+    } finally {
+      setLoadingOrganization(false);
+    }
+  }, [user]);
+
+  React.useEffect(() => { void refreshOrganization(); }, [refreshOrganization]);
+
+  const isOwner = Boolean(user && organization?.owner_user_id === user.user_id);
+  const transferTargets = members.filter((member) => member.user_id !== user?.user_id);
+
+  async function transferOwner() {
+    if (!selectedOwner) return;
+    const target = transferTargets.find((member) => member.user_id === selectedOwner);
+    if (!target || !window.confirm(`Transfer ownership of ${organization?.name ?? "this organisation"} to ${target.display_name}?`)) return;
+    setBusy(true); setMessage(null);
+    try {
+      await transferOrganizationOwnership(selectedOwner);
+      setMessage({ type: "ok", text: "Organisation ownership transferred." });
+      setSelectedOwner("");
+      await refreshOrganization();
+    } catch (error) {
+      setMessage({ type: "err", text: error instanceof Error ? error.message : "Ownership could not be transferred" });
+    } finally { setBusy(false); }
+  }
+
+  async function closeOrg() {
+    setBusy(true); setMessage(null);
+    try {
+      await closeOrganization();
+      await logout();
+    } catch (error) {
+      setMessage({ type: "err", text: error instanceof Error ? error.message : "Organisation could not be closed" });
+    } finally { setBusy(false); }
+  }
+
+  async function deleteAccount(event: React.FormEvent) {
+    event.preventDefault();
+    if (confirmText !== "DELETE") { setMessage({ type: "err", text: "Type DELETE to confirm account deletion." }); return; }
+    setBusy(true); setMessage(null);
+    try {
+      await deleteMyAccount(currentPassword);
+      await logout();
+    } catch (error) {
+      setMessage({ type: "err", text: error instanceof Error ? error.message : "Account could not be deleted" });
+      setBusy(false);
+    }
+  }
+
+  return <Section title="Account and organisation">
+    <div className="space-y-4">
+      {message && <Banner msg={message} />}
+      {loadingOrganization ? <div className="h-20 animate-pulse rounded-xl" style={{ background: "var(--surface-hover)" }} /> : organization && <>
+        {isOwner && <div className="rounded-xl p-4 sm:p-5" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)" }}>
+          <h4 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Transfer organisation ownership</h4>
+          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>Choose an active colleague. You will become an administrator after the transfer.</p>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <select value={selectedOwner} onChange={(event) => setSelectedOwner(event.target.value)} className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-sm" style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }} aria-label="Select a colleague to become owner">
+              <option value="">Select an active colleague</option>
+              {transferTargets.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name} · {member.email}</option>)}
+            </select>
+            <button type="button" disabled={!selectedOwner || busy} onClick={() => void transferOwner()} className="rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50" style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>{busy ? "Working…" : "Transfer ownership"}</button>
+          </div>
+          {transferTargets.length === 0 && <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>Invite another colleague before transferring ownership.</p>}
+        </div>}
+        {isOwner && <div className="rounded-xl p-4 sm:p-5" style={{ background: "rgba(239,68,68,0.035)", border: "1px solid rgba(239,68,68,0.25)" }}>
+          <h4 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Close organisation</h4>
+          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>Closing prevents organisation access. It is available after all other active colleagues have been removed; retained records are not erased.</p>
+          {organization.member_count <= 1 && <div className="mt-4 space-y-2">
+            <label htmlFor="close-organization-confirm" className="block text-xs" style={{ color: "var(--text-muted)" }}>Type “{organization.name}” to confirm</label>
+            <FormInput id="close-organization-confirm" value={closeConfirmation} onChange={setCloseConfirmation} autoComplete="off" />
+            <button type="button" disabled={busy || closeConfirmation !== organization.name} onClick={() => void closeOrg()} className="rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-semibold text-red-400 hover:bg-red-500/10 disabled:cursor-not-allowed disabled:opacity-50">Close organisation</button>
+          </div>}
+          {organization.member_count > 1 && <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>{organization.member_count - 1} other active colleague{organization.member_count === 2 ? "" : "s"} must be removed first.</p>}
+        </div>}
+      </>}
+      <div className="rounded-xl p-4 sm:p-5" style={{ background: "rgba(239,68,68,0.035)", border: "1px solid rgba(239,68,68,0.25)" }}>
+        <h4 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Delete account</h4>
+        <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>This deactivates your account and removes your personal saved data. If you are the only active member, your organisation is also closed. Otherwise, transfer ownership before deleting an owner account.</p>
+        <form onSubmit={deleteAccount} className="mt-4 space-y-3">
+          <FormField label="Current password" htmlFor="delete-account-password"><FormInput id="delete-account-password" type="password" autoComplete="current-password" value={currentPassword} onChange={setCurrentPassword} /></FormField>
+          <FormField label="Type DELETE to confirm" htmlFor="delete-account-confirm"><FormInput id="delete-account-confirm" value={confirmText} onChange={setConfirmText} autoComplete="off" /></FormField>
+          <div className="flex justify-end"><button type="submit" disabled={busy || !currentPassword || confirmText !== "DELETE"} className="rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-semibold text-red-400 hover:bg-red-500/10 disabled:opacity-50">{busy ? "Processing…" : "Delete account"}</button></div>
+        </form>
+      </div>
+    </div>
+  </Section>;
 }
 
 // ── Appearance tab ────────────────────────────────────────────────────────────
@@ -477,7 +635,7 @@ export default function SettingsPage() {
 }
 
 function SettingsContent() {
-  const { user, authState, updateProfile, changePassword } = useAuth();
+  const { user, authState, updateProfile, changePassword, logout } = useAuth();
   const searchParams = useSearchParams();
   const initialTab = (searchParams.get("tab") as Tab | null);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.find((x) => x.id === initialTab) ? initialTab : "profile");
@@ -523,7 +681,7 @@ function SettingsContent() {
         {/* Tab content */}
         <div className="flex-1 overflow-y-auto p-6">
           <div className="max-w-2xl mx-auto">
-            {tab === "profile"       && user && <ProfileTab user={user} onUpdateProfile={updateProfile} />}
+            {tab === "profile"       && user && <ProfileTab user={user} onUpdateProfile={updateProfile} onLogout={logout} />}
             {tab === "security"      && <SecurityTab onChangePassword={changePassword} />}
             {tab === "appearance"    && <AppearanceTab />}
             {tab === "notifications" && user && <NotificationsTab userId={user.user_id} />}

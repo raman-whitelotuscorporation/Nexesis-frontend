@@ -7,7 +7,7 @@ import AppLoadingScreen from "@/components/AppLoadingScreen";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { authState, login, register, authError, setAuthError } = useAuth();
+  const { authState, login, authError, setAuthError } = useAuth();
 
   useEffect(() => {
     if (authState === "authenticated") router.replace("/app");
@@ -19,7 +19,6 @@ export default function LoginPage() {
   return (
     <LoginForm
       onLogin={login}
-      onRegister={register}
       error={authError}
       onClearError={() => setAuthError(null)}
     />

@@ -69,7 +69,7 @@ export default function ChatInput({
           p.description.toLowerCase().includes(pickerSearch.toLowerCase()),
       )
       .map((p) => ({ id: p.id, name: p.name, description: p.description, icon: p.logo, plugin: p })),
-    ...(!pickerSearch.trim()
+    ...(onFileUpload && !pickerSearch.trim()
       ? [
           {
             id: "_upload" as const,
@@ -89,7 +89,10 @@ export default function ChatInput({
               </svg>
             ),
           },
-          {
+        ]
+      : []),
+    ...(!pickerSearch.trim()
+      ? [{
             id: "_manage" as const,
             name: "Manage integrations",
             description: "Add or remove tools",
@@ -106,8 +109,7 @@ export default function ChatInput({
                 <line x1="17.5" y1="15" x2="9" y2="15" />
               </svg>
             ),
-          },
-        ]
+          }]
       : []),
   ];
 

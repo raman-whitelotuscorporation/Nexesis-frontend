@@ -6,6 +6,7 @@ import { BRAND } from "@/lib/brand";
 import { usePathname, useRouter } from "next/navigation";
 import { getInitials, formatRelativeTime } from "@/lib/utils";
 import { useClickOutside } from "@/hooks/useClickOutside";
+import { useAuthorization } from "@/hooks/useAuthorization";
 import { useShellStore, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from "@/store/shellStore";
 import type { SidebarMode } from "@/store/shellStore";
 import type { ChatSession, User } from "@/types/chat";
@@ -29,9 +30,8 @@ const IC = {
 const NAV_ITEMS = [
   { id: "chat",         label: "Chat",         icon: IC.chat,         href: "/app" },
   { id: "integrations", label: "Integrations", icon: IC.integrations, href: "/plugins" },
-  { id: "analytics",   label: "Analytics",    icon: IC.analytics,    href: "/analytics", soon: true },
-  { id: "settings",    label: "Settings",     icon: IC.settings,     href: "/settings" },
-  { id: "team",        label: "Team",         icon: IC.team,         href: "/team" },
+  { id: "analytics",   label: "Analytics",    icon: IC.analytics,    href: "/analytics" },
+  { id: "team",        label: "Organisation", icon: IC.team,         href: "/team" },
 ];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -240,7 +240,7 @@ export type SidebarProps = {
   isMobileOpen: boolean;
   onToggle: () => void;
   onMobileClose: () => void;
-  user: User; onLogout: () => void;
+  user: User;
   searchQuery?: string;
   isLoadingSessions?: boolean;
 };
@@ -248,10 +248,30 @@ export type SidebarProps = {
 export default function Sidebar({
   sessions, activeSessionId, onNewChat, onSwitch, onDelete, onRename,
   onOpenKB, onOpenPlugins, sidebarMode, isMobileOpen, onToggle, onMobileClose,
-  user, onLogout, searchQuery = "", isLoadingSessions = false,
+  user, searchQuery = "", isLoadingSessions = false,
 }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { can, authorization } = useAuthorization();
+  const hasTeamScopedAccess = authorization?.assignments.some((assignment) =>
+    assignment.assignment_scope_type === "team"
+    && assignment.permissions.some((grant) => grant.key === "teams.view" || grant.key === "teams.manage_members")
+  ) ?? false;
+  const hasPlatformAccess = [
+    "organizations.view", "organizations.create", "organizations.update", "organizations.manage_owners",
+    "users.view", "users.assign_role", "roles.view", "roles.create", "roles.update", "roles.delete",
+    "roles.assign", "roles.revoke", "permissions.view", "permissions.register", "permissions.grant", "permissions.revoke",
+  ].some((permission) => can(permission, "platform"));
+  const showAccessNav = can("users.view", "organization")
+    || can("teams.view", "organization")
+    || can("teams.manage_members", "organization")
+    || can("teams.create", "organization")
+    || can("roles.view", "organization")
+    || can("roles.assign", "organization")
+    || can("users.assign_role", "organization")
+    || hasTeamScopedAccess
+    || hasPlatformAccess;
+  const showAnalyticsNav = can("analytics.view", "organization");
   const [searchOpen, setSearchOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
 
@@ -299,7 +319,10 @@ export default function Sidebar({
 
   const initials = getInitials(user.display_name);
 
-  const activeNav = pathname === "/plugins" ? "integrations" : pathname === "/settings" ? "settings" : pathname === "/team" ? "team" : pathname.startsWith("/app") ? "chat" : "chat";
+  const activeNav = pathname.startsWith("/analytics") ? "analytics" : pathname === "/plugins" ? "integrations" : pathname === "/settings" ? "settings" : pathname === "/team" ? "team" : pathname.startsWith("/app") ? "chat" : "chat";
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
+    (item.id !== "team" || showAccessNav) && (item.id !== "analytics" || showAnalyticsNav)
+  );
 
   const currentWidth = isRail ? 48 : sidebarWidth;
 
@@ -331,12 +354,9 @@ export default function Sidebar({
           </button>
           <button onClick={onNewChat} className="icon-btn p-2" title="New chat">{IC.plus}</button>
           <div className="w-6 h-px my-1" style={{ background: "var(--border)" }} />
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive = item.id === activeNav;
-            const href = item.id === "integrations" ? "/plugins" : item.id === "settings" ? "/settings" : item.id === "team" ? "/team" : "/app";
-            if (item.soon) return (
-              <div key={item.id} className="icon-btn p-2 opacity-40 cursor-not-allowed" title={item.label}>{item.icon}</div>
-            );
+            const href = item.id === "integrations" ? "/plugins" : item.id === "team" ? "/team" : item.id === "analytics" ? "/analytics" : "/app";
             return (
               <Link key={item.id} href={href} className="icon-btn p-2 rounded-lg"
                 style={isActive ? { color: "var(--nav-active-text)", background: "var(--nav-active-bg)" } : {}}
@@ -344,6 +364,7 @@ export default function Sidebar({
             );
           })}
           <div className="flex-1" />
+          <Link href="/settings" className="icon-btn p-2 rounded-lg" style={pathname === "/settings" ? { color: "var(--nav-active-text)", background: "var(--nav-active-bg)" } : {}} title="Settings" aria-label="Settings">{IC.settings}</Link>
           <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-[10px] font-bold"
             style={{ background: "linear-gradient(135deg, #6366f1, #8b5cf6)" }} title={user.display_name}>
             {getInitials(user.display_name)}
@@ -380,23 +401,8 @@ export default function Sidebar({
 
           {/* ── Primary nav ── */}
           <nav className="px-2 space-y-0.5 shrink-0">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const isActive = item.id === activeNav;
-
-              if (item.soon) {
-                return (
-                  <div key={item.id}
-                    className="nav-item opacity-50 cursor-not-allowed select-none"
-                    title="Coming soon">
-                    {item.icon}
-                    <span>{item.label}</span>
-                    <span className="ml-auto text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
-                      style={{ background: "rgba(99,102,241,0.10)", color: "var(--accent)", border: "1px solid rgba(99,102,241,0.20)" }}>
-                      Soon
-                    </span>
-                  </div>
-                );
-              }
 
               if (item.id === "integrations") {
                 return (
@@ -417,16 +423,6 @@ export default function Sidebar({
                 );
               }
 
-              if (item.id === "settings") {
-                return (
-                  <Link key={item.id} href="/settings"
-                    className={`nav-item ${isActive ? "active" : ""}`}>
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              }
-
               return (
                 <Link key={item.id} href={item.href}
                   className={`nav-item ${isActive ? "active" : ""}`}>
@@ -441,7 +437,7 @@ export default function Sidebar({
           <div className="mx-3 my-3 h-px shrink-0" style={{ background: "var(--border)" }} />
 
           {/* ── Recent chats ── */}
-          <div className="flex-1 overflow-y-auto px-2 min-h-0">
+          <div className="flex-1 overflow-y-hidden px-2 min-h-0">
             {/* Search bar */}
             <div className="px-1 mb-2">
               <button
@@ -544,10 +540,11 @@ export default function Sidebar({
                   {user.email}
                 </p>
               </div>
-              <button onClick={onLogout} title="Sign out"
-                className="icon-btn p-1.5 hover:text-red-500">
-                {IC.logout}
-              </button>
+              <Link href="/settings" title="Settings" aria-label="Settings"
+                className="icon-btn p-1.5"
+                style={pathname === "/settings" ? { color: "var(--nav-active-text)", background: "var(--nav-active-bg)" } : {}}>
+                {IC.settings}
+              </Link>
             </div>
           </div>
         </div> {/* end full sidebar content */}

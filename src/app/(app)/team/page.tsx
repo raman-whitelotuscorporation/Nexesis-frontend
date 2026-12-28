@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuthorization } from "@/hooks/useAuthorization";
+import AccessControlPanels from "@/components/AccessControlPanels";
 import {
   fetchOrganization,
   fetchOrganizationMembers,
@@ -10,14 +12,13 @@ import {
   inviteOrganizationMember,
   reissueOrganizationInvitation,
   updateOrganizationMemberRole,
+  fetchRbacRoles,
   removeOrganizationMember,
   type OrganizationSummary,
   type OrganizationMember,
   type OrganizationInvitation,
+  type RbacRole,
 } from "@/lib/api";
-
-type InviteRole = "MEMBER";
-type MemberRole = "ADMIN" | "MEMBER";
 
 function dateLabel(value: string) {
   const date = new Date(value);
@@ -30,32 +31,82 @@ export default function TeamPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<InviteRole>("MEMBER");
+  const [inviteRoleId, setInviteRoleId] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
   const [notice, setNotice] = useState("");
+  const [memberSearch, setMemberSearch] = useState("");
+  const [memberRoleFilter, setMemberRoleFilter] = useState("all");
+  const [section, setSection] = useState<"people" | "teams" | "roles" | "my_access" | "billing" | "activity" | "platform">("people");
+  const { can, isLoading: loadingAuthorization, authorization } = useAuthorization();
 
   const enabled = authState === "authenticated";
 
   const { data: organization, isLoading: loadingOrg } = useQuery<OrganizationSummary>({
-    queryKey: ["organization"],
+    queryKey: ["organization", authorization?.tenant_id ?? "", user?.user_id ?? ""],
     queryFn: fetchOrganization,
     enabled,
   });
 
+  const canInvite = can("users.invite", "organization");
+  const canAssignRole = can("users.assign_role", "organization");
+  const canRemoveMember = can("users.remove", "organization");
+  const hasPlatformAccess = [
+    "organizations.view", "organizations.create", "organizations.update", "organizations.manage_owners",
+    "users.view", "users.assign_role", "roles.view", "roles.create", "roles.update", "roles.delete",
+    "roles.assign", "roles.revoke", "permissions.view", "permissions.register", "permissions.grant", "permissions.revoke",
+  ].some((permission) => can(permission, "platform"));
+  const hasTeamScopedAccess = authorization?.assignments.some((assignment) =>
+    assignment.assignment_scope_type === "team"
+    && assignment.permissions.some((grant) => grant.key === "teams.view" || grant.key === "teams.manage_members")
+  ) ?? false;
+
   const { data: members = [], isLoading: loadingMembers } = useQuery<OrganizationMember[]>({
-    queryKey: ["organizationMembers"],
+    queryKey: ["organizationMembers", authorization?.tenant_id ?? "", user?.user_id ?? ""],
     queryFn: fetchOrganizationMembers,
-    enabled,
+    enabled: enabled && Boolean(organization) && can("users.view", "organization"),
   });
 
   const { data: invitations = [] } = useQuery<OrganizationInvitation[]>({
-    queryKey: ["organizationInvitations"],
+    queryKey: ["organizationInvitations", authorization?.tenant_id ?? "", user?.user_id ?? ""],
     queryFn: fetchOrganizationInvitations,
-    enabled: enabled && organization?.membership_role === "ADMIN",
+    enabled: enabled && Boolean(organization) && can("users.invite", "organization"),
   });
 
-  const loading = loadingOrg || loadingMembers;
-  const isAdmin = organization?.membership_role === "ADMIN";
+  const { data: roles = [], isLoading: loadingRoles } = useQuery<RbacRole[]>({
+    queryKey: ["rbac", "roles", authorization?.tenant_id ?? "", user?.user_id ?? ""],
+    queryFn: () => fetchRbacRoles(),
+    enabled: enabled && Boolean(organization) && (canInvite || canAssignRole),
+  });
+  const assignableOrganizationRoles = roles.filter((role) => role.can_assign_organization);
+  useEffect(() => {
+    if (assignableOrganizationRoles.length && !assignableOrganizationRoles.some((role) => String(role.id) === inviteRoleId)) {
+      setInviteRoleId(String(assignableOrganizationRoles[0].id));
+    }
+  }, [assignableOrganizationRoles, inviteRoleId]);
+
+  const loading = loadingOrg || loadingMembers || loadingAuthorization || ((canInvite || canAssignRole) && loadingRoles);
+  const sections = [
+    { key: "people" as const, label: "Members", visible: Boolean(organization) && can("users.view", "organization") },
+    { key: "teams" as const, label: "Departments", visible: can("teams.view", "organization") || can("teams.manage_members", "organization") || can("teams.create", "organization") || hasTeamScopedAccess },
+    { key: "roles" as const, label: "Roles", visible: Boolean(organization) && (can("roles.view", "organization") || can("roles.create", "organization") || can("roles.assign", "organization") || can("users.assign_role", "organization")) },
+    { key: "my_access" as const, label: "My access", visible: Boolean(organization) && Boolean(authorization?.assignments.length) },
+    { key: "billing" as const, label: "Billing", visible: Boolean(organization) && can("billing.view", "organization") },
+    { key: "activity" as const, label: "Activity", visible: Boolean(organization) && can("activity.view", "organization") },
+    { key: "platform" as const, label: "Platform", visible: hasPlatformAccess },
+  ].filter((item) => item.visible);
+  const activeSection = sections.some((item) => item.key === section) ? section : sections[0]?.key ?? "people";
+  const memberRoleOptions = [...new Map(members.map((member) => {
+    const role = member.rbac_roles?.find((item) => item.key === member.role.toLowerCase()) ?? member.rbac_roles?.[0];
+    const key = role?.key ?? member.role.toLowerCase();
+    return [key, { key, name: role?.name ?? member.role }] as const;
+  })).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const filteredMembers = members.filter((member) => {
+    const role = member.rbac_roles?.find((item) => item.key === member.role.toLowerCase()) ?? member.rbac_roles?.[0];
+    const matchesRole = memberRoleFilter === "all" || (role?.key ?? member.role.toLowerCase()) === memberRoleFilter;
+    const query = memberSearch.trim().toLowerCase();
+    const matchesSearch = !query || member.display_name.toLowerCase().includes(query) || member.email.toLowerCase().includes(query);
+    return matchesRole && matchesSearch;
+  });
 
   const invalidate = useCallback(() => {
     qc.invalidateQueries({ queryKey: ["organization"] });
@@ -66,10 +117,10 @@ export default function TeamPage() {
   async function submitInvite(event: React.FormEvent) {
     event.preventDefault();
     const normalized = email.trim().toLowerCase();
-    if (!normalized) return;
+    if (!normalized || !inviteRoleId) return;
     setBusy(true); setError(null); setNotice(""); setInviteUrl("");
     try {
-      const invite = await inviteOrganizationMember(normalized, inviteRole);
+      const invite = await inviteOrganizationMember(normalized, Number(inviteRoleId));
       const url = `${window.location.origin}/signup?invite_token=${encodeURIComponent(invite.invite_token)}`;
       setInviteUrl(url); setEmail("");
       setNotice(`Invitation created for ${invite.email}. Share this one-time link with the invitee.`);
@@ -79,11 +130,12 @@ export default function TeamPage() {
     } finally { setBusy(false); }
   }
 
-  async function changeRole(member: OrganizationMember, role: MemberRole) {
+  async function changeRole(member: OrganizationMember, roleId: number) {
     setBusy(true); setError(null); setNotice("");
     try {
-      await updateOrganizationMemberRole(member.user_id, role);
-      setNotice(`Updated ${member.display_name}'s role to ${role}.`);
+      const selectedRole = assignableOrganizationRoles.find((role) => role.id === roleId);
+      await updateOrganizationMemberRole(member.user_id, roleId);
+      setNotice(`Updated ${member.display_name}'s organization role to ${selectedRole?.name ?? "the selected role"}.`);
       invalidate();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update member role");
@@ -91,15 +143,15 @@ export default function TeamPage() {
   }
 
   async function removeMember(member: OrganizationMember) {
-    const confirmed = window.confirm(`Deactivate ${member.display_name} (${member.email}) and revoke their workspace access?`);
+    const confirmed = window.confirm(`Deactivate ${member.display_name} (${member.email}) and revoke their organisation access?`);
     if (!confirmed) return;
     setBusy(true); setError(null); setNotice("");
     try {
       await removeOrganizationMember(member.user_id);
-      setNotice(`${member.display_name} has been deactivated and removed from the workspace.`);
+      setNotice(`${member.display_name} has been deactivated and removed from the organisation.`);
       invalidate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not remove workspace member");
+      setError(err instanceof Error ? err.message : "Could not remove organisation member");
     } finally { setBusy(false); }
   }
 
@@ -131,47 +183,58 @@ export default function TeamPage() {
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="max-w-5xl mx-auto px-6 py-7 space-y-6">
           <header>
-            <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "var(--accent)" }}>Workspace administration</p>
-            <h1 className="text-2xl font-bold mt-1" style={{ color: "var(--text-primary)" }}>Team</h1>
-            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Manage the people who can access this workspace and its connected knowledge.</p>
+            <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: "var(--accent)" }}>Organisation administration</p>
+            <h1 className="text-2xl font-bold mt-1" style={{ color: "var(--text-primary)" }}>Organisation</h1>
+            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Manage the people who can access this organisation and its connected knowledge.</p>
           </header>
+
+          {!loading && sections.length > 1 && <div className="sticky top-0 z-20 -mx-6 px-6 py-3" style={{ background: "var(--surface-page)" }}>
+            <nav aria-label="Access control sections" className="flex flex-wrap gap-2">
+              {sections.map((item) => <button key={item.key} onClick={() => setSection(item.key)} className="rounded-xl px-3 py-2 text-sm font-medium" style={{ background: activeSection === item.key ? "var(--accent-glow)" : "var(--surface-card)", color: activeSection === item.key ? "var(--accent)" : "var(--text-secondary)", border: "1px solid var(--border)" }}>{item.label}</button>)}
+            </nav>
+          </div>}
 
           {error && <div className="rounded-xl px-4 py-3 text-sm" style={{ background: "var(--status-error-bg)", border: "1px solid var(--status-error-border)", color: "var(--status-error-text)" }}>{error}</div>}
           {notice && <div className="rounded-xl px-4 py-3 text-sm" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}>{notice}</div>}
 
           {loading ? (
-            <div className="rounded-2xl p-8 text-sm" style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Loading workspace…</div>
-          ) : organization ? (
+            <div className="rounded-2xl p-8 text-sm" style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>Loading organisation…</div>
+          ) : sections.length > 0 ? (
             <>
-              <section className="rounded-2xl p-5" style={{ background: "var(--surface-card)", border: "1px solid var(--border)" }}>
+              {organization && <section className="rounded-2xl p-5" style={{ background: "var(--surface-card)", border: "1px solid var(--border)" }}>
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <p className="text-xs" style={{ color: "var(--text-muted)" }}>Current workspace</p>
+                    <p className="text-xs" style={{ color: "var(--text-muted)" }}>Current organisation</p>
                     <h2 className="text-lg font-semibold mt-1" style={{ color: "var(--text-primary)" }}>{organization.name}</h2>
-                    <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Workspace ID: {organization.tenant_id}</p>
+                    <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Organisation ID: {organization.tenant_id}</p>
                   </div>
                   <div className="flex gap-5">
-                    <div><p className="text-xl font-bold" style={{ color: "var(--text-primary)" }}>{organization.member_count}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>Active members</p></div>
+                    <div><p className="text-xl font-bold" style={{ color: "var(--text-primary)" }}>{organization.member_count}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>Active colleagues</p></div>
                     <div><p className="text-xl font-bold" style={{ color: "var(--text-primary)" }}>{organization.membership_role}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>Your role</p></div>
                   </div>
                 </div>
-              </section>
+              </section>}
 
-              {isAdmin && (
+              {activeSection === "people" && organization && <>
+
+              {canInvite && (
                 <section className="rounded-2xl p-5 space-y-4" style={{ background: "var(--surface-card)", border: "1px solid var(--border)" }}>
                   <div>
-                    <h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Invite a teammate</h2>
+                    <h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Invite a colleague</h2>
                     <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Invitations expire after seven days. Copy and share the one-time link with the exact email address entered; reissuing invalidates the previous link.</p>
                   </div>
-                  <form onSubmit={submitInvite} className="grid grid-cols-1 md:grid-cols-[1fr_150px_auto] gap-3">
+                  <form onSubmit={submitInvite} className="grid grid-cols-1 md:grid-cols-[1fr_220px_auto] gap-3">
                     <label htmlFor="invite-email" className="sr-only">Email address</label>
-                    <input id="invite-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="teammate@company.com" className="rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                    <input id="invite-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="colleague@company.com" className="rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
                     <label htmlFor="invite-role" className="sr-only">Role</label>
-                    <select id="invite-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as InviteRole)} className="rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
-                      <option value="MEMBER">Member</option>
+                    <select id="invite-role" required value={inviteRoleId} onChange={(e) => setInviteRoleId(e.target.value)} disabled={busy || !assignableOrganizationRoles.length} className="rounded-xl px-3 py-2.5 text-sm outline-none disabled:opacity-50" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
+                      <option value="">Select an eligible role</option>
+                      {assignableOrganizationRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                      {roles.some((role) => role.key === "manager" && role.is_active) && <option value="department:manager" disabled>Manager · department-scoped</option>}
                     </select>
-                    <button type="submit" disabled={busy} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--accent)" }}>{busy ? "Creating…" : "Create invite"}</button>
+                    <button type="submit" disabled={busy || !inviteRoleId} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--accent)" }}>{busy ? "Creating…" : "Create invite"}</button>
                   </form>
+                  {roles.some((role) => role.key === "manager" && role.is_active) && <p className="text-xs" style={{ color: "var(--text-muted)" }}>Manager access is department-scoped and cannot be assigned by an organisation invitation.</p>}
                   {inviteUrl && (
                     <div className="space-y-2">
                     <label htmlFor="invite-link" className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>One-time invitation link</label>
@@ -186,46 +249,65 @@ export default function TeamPage() {
 
               <section className="rounded-2xl overflow-hidden" style={{ background: "var(--surface-card)", border: "1px solid var(--border)" }}>
                 <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: "1px solid var(--border)" }}>
-                  <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Members</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Active accounts in this workspace</p></div>
-                  <span className="text-xs" style={{ color: "var(--text-muted)" }}>{members.length} members</span>
+                  <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Members</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Active colleagues in this organisation</p></div>
+                  <span className="text-xs" style={{ color: "var(--text-muted)" }}>{members.length} colleagues</span>
+                </div>
+                <div className="grid gap-2 border-b px-5 py-3 sm:grid-cols-[1fr_220px]" style={{ borderColor: "var(--border)" }}>
+                  <input aria-label="Search members by name or email" value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} placeholder="Search name or email" className="rounded-lg px-3 py-2 text-sm" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                  <select aria-label="Filter members by role" value={memberRoleFilter} onChange={(event) => setMemberRoleFilter(event.target.value)} className="rounded-lg px-3 py-2 text-sm" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
+                    <option value="all">All roles</option>
+                    {memberRoleOptions.map((role) => <option key={role.key} value={role.key}>{role.name}</option>)}
+                  </select>
                 </div>
                 <div className="divide-y" style={{ borderColor: "var(--border)" }}>
-                  {members.map((member) => (
-                    <div key={member.user_id} className="px-5 py-3.5 flex flex-wrap items-center gap-3">
+                  {filteredMembers.map((member) => {
+                    const currentRole = member.rbac_roles?.find((role) => role.key === member.role.toLowerCase())
+                      ?? member.rbac_roles?.[0];
+                    const currentRoleIsAssignable = currentRole && assignableOrganizationRoles.some((role) => role.id === currentRole.role_id);
+                    return <div key={member.user_id} className="px-5 py-3.5 flex flex-wrap items-center gap-3">
                       <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold shrink-0" style={{ background: "var(--accent-glow)", color: "var(--accent)" }}>{member.display_name.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div>
-                      <div className="min-w-0 flex-1"><p className="text-sm font-medium truncate" style={{ color: "var(--text-primary)" }}>{member.display_name}{member.user_id === user?.user_id ? " (you)" : ""}</p><p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>{member.email} · Joined {dateLabel(member.joined_at)}</p></div>
-                      {isAdmin && !member.is_owner && member.user_id !== user?.user_id ? (
+                      <div className="min-w-0 flex-1"><p className="text-sm font-medium truncate" style={{ color: "var(--text-primary)" }}>{member.display_name}{member.user_id === user?.user_id ? " (you)" : ""}</p><p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>{member.email} · Joined {dateLabel(member.joined_at)}</p>{currentRole && <p className="text-xs mt-1" style={{ color: "var(--text-secondary)" }}>Assigned: {currentRole.name}</p>}</div>
+                      {!member.is_owner && member.user_id !== user?.user_id && (canAssignRole || canRemoveMember) ? (
                         <>
-                          <select value={member.role} disabled={busy} onChange={(e) => changeRole(member, e.target.value as MemberRole)} className="rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
-                            {member.role === "VIEWER" && <option value="VIEWER" disabled>Viewer (legacy)</option>}
-                            <option value="ADMIN">Admin</option><option value="MEMBER">Member</option>
-                          </select>
-                          <button type="button" disabled={busy} onClick={() => removeMember(member)} className="text-xs px-2.5 py-2 rounded-lg disabled:opacity-40" style={{ color: "var(--status-error-text)", border: "1px solid var(--border)" }}>Remove</button>
+                          {canAssignRole && <select aria-label={`Organization role for ${member.display_name}`} value={String(currentRole?.role_id ?? "")} disabled={busy || !assignableOrganizationRoles.length} onChange={(e) => { if (e.target.value) void changeRole(member, Number(e.target.value)); }} className="rounded-lg px-2.5 py-2 text-xs disabled:opacity-50" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
+                            {currentRole && !currentRoleIsAssignable && <option value={currentRole.role_id} disabled>{currentRole.name} · outside delegation authority</option>}
+                            {assignableOrganizationRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                          </select>}
+                          {canRemoveMember && <button type="button" disabled={busy} onClick={() => removeMember(member)} className="text-xs px-2.5 py-2 rounded-lg disabled:opacity-40" style={{ color: "var(--status-error-text)", border: "1px solid var(--border)" }}>Remove</button>}
                         </>
                       ) : (
-                        <span className="text-xs px-2.5 py-1.5 rounded-lg" style={{ color: "var(--text-secondary)", background: "var(--surface-hover)" }}>{member.is_owner ? "Owner · Admin" : member.role}</span>
+                        <span className="text-xs px-2.5 py-1.5 rounded-lg" style={{ color: "var(--text-secondary)", background: "var(--surface-hover)" }}>{member.is_owner ? "Owner" : member.role}</span>
                       )}
-                    </div>
-                  ))}
+                    </div>;
+                  })}
                   {members.length === 0 && <p className="px-5 py-8 text-sm" style={{ color: "var(--text-muted)" }}>No active members found.</p>}
+                  {members.length > 0 && filteredMembers.length === 0 && <p className="px-5 py-8 text-sm" style={{ color: "var(--text-muted)" }}>No members match these filters.</p>}
                 </div>
               </section>
 
-              {isAdmin && (
+              {canInvite && (
                 <section className="rounded-2xl overflow-hidden" style={{ background: "var(--surface-card)", border: "1px solid var(--border)" }}>
                   <div className="px-5 py-4" style={{ borderBottom: "1px solid var(--border)" }}><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Pending invitations</h2></div>
                   {invitations.length ? invitations.map((invite) => (
                     <div key={invite.invitation_id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2" style={{ borderBottom: "1px solid var(--border)" }}>
-                      <div><p className="text-sm" style={{ color: "var(--text-primary)" }}>{invite.email}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{invite.role} · Expires {dateLabel(invite.expires_at)}</p></div>
+                      <div><p className="text-sm" style={{ color: "var(--text-primary)" }}>{invite.email}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{roles.find((role) => role.id === invite.role_id)?.name ?? invite.role} · Expires {dateLabel(invite.expires_at)}</p></div>
                       <button type="button" disabled={busy} onClick={() => reissueInvite(invite)} className="text-xs px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ color: "var(--text-primary)", border: "1px solid var(--border)" }}>Reissue link</button>
                     </div>
                   )) : <p className="px-5 py-6 text-sm" style={{ color: "var(--text-muted)" }}>No pending invitations.</p>}
                 </section>
               )}
 
-              {!isAdmin && <p className="text-xs" style={{ color: "var(--text-muted)" }}>Only workspace administrators can invite, change roles, or deactivate members.</p>}
+              {!canInvite && !canAssignRole && !canRemoveMember && <p className="text-xs" style={{ color: "var(--text-muted)" }}>Your assigned permissions provide read-only access to organisation members.</p>}
+              </>}
+              {activeSection !== "people" && activeSection !== "platform" && <AccessControlPanels panel={activeSection} />}
+              {activeSection === "platform" && <AccessControlPanels panel="platform" />}
+              {!sections.length && <p className="rounded-2xl p-5 text-sm" style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>No administration permissions are assigned to this account.</p>}
             </>
-          ) : null}
+          ) : (
+            <section role="status" className="rounded-2xl p-5 text-sm" style={{ background: "var(--surface-card)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
+              You do not have permission to view organisation administration.
+            </section>
+          )}
         </div>
       </div>
     </>

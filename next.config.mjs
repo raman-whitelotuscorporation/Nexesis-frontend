@@ -55,6 +55,7 @@ const securityHeaders = [
 
 const nextConfig = {
   output: "standalone",
+  images: { qualities: [75, 85] },
   poweredByHeader: false,
   async headers() {
     return [

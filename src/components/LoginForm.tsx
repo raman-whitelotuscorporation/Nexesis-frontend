@@ -1,14 +1,16 @@
 "use client";
 import { useState, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import Turnstile from "@/components/Turnstile";
+import { fetchTermsVersion } from "@/lib/api";
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 type Props = {
   onLogin: (email: string, password: string, captchaToken?: string) => Promise<void>;
-  onRegister: (email: string, displayName: string, password: string, organizationName?: string, inviteToken?: string, captchaToken?: string) => Promise<void>;
+  onRegister?: (email: string, displayName: string, password: string, termsAccepted: boolean, termsVersion: string, organizationName?: string, inviteToken?: string, captchaToken?: string) => Promise<void>;
   error: string | null;
   onClearError: () => void;
   defaultMode?: "login" | "register";
@@ -192,15 +194,37 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
   const [mounted, setMounted]         = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaRound, setCaptchaRound] = useState(0);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsVersion, setTermsVersion] = useState("");
+  const [termsLoading, setTermsLoading] = useState(false);
+  const [termsLoadError, setTermsLoadError] = useState<string | null>(null);
+  const [termsValidationError, setTermsValidationError] = useState<string | null>(null);
 
   useEffect(() => { // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true); }, []);
+
+  useEffect(() => {
+    if (mode !== "register") return;
+    let active = true;
+    setTermsVersion("");
+    setTermsLoading(true);
+    setTermsLoadError(null);
+    fetchTermsVersion().then((version) => {
+      if (active) setTermsVersion(version);
+    }).catch((err) => {
+      if (active) setTermsLoadError(err instanceof Error ? err.message : "Could not load the current terms.");
+    }).finally(() => {
+      if (active) setTermsLoading(false);
+    });
+    return () => { active = false; };
+  }, [mode]);
 
   const shownError = localError ?? error;
 
   function switchMode(m: "login" | "register") {
     setMode(m); setLocalError(null); onClearError();
     setCaptchaToken(""); setCaptchaRound((n) => n + 1);
+    setTermsAccepted(false); setTermsValidationError(null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -209,14 +233,16 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
     if (mode === "register") {
       if (password !== confirm) { setLocalError("Passwords do not match"); return; }
       if (password.length < 8)  { setLocalError("Password must be at least 8 characters"); return; }
+      if (!termsAccepted) { setTermsValidationError("Accept the Terms & Conditions before creating your account."); return; }
+      if (!termsVersion) { setLocalError(termsLoadError || "The current Terms & Conditions version has not loaded. Please try again."); return; }
     }
     if (mode === "register" && TURNSTILE_SITE_KEY && !captchaToken) { setLocalError("Please complete the security check"); return; }
     setLoading(true);
     try {
       if (mode === "login") {
         await onLogin(email.trim(), password);
-      } else {
-        await onRegister(email.trim(), displayName.trim(), password, organizationName.trim() || undefined, inviteToken, captchaToken);
+      } else if (onRegister) {
+        await onRegister(email.trim(), displayName.trim(), password, termsAccepted, termsVersion, organizationName.trim() || undefined, inviteToken, captchaToken);
       }
     } catch { /* error surfaced via prop */ } finally {
       setLoading(false);
@@ -344,6 +370,23 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
                 <PasswordInput id="auth-confirm" value={confirm} onChange={setConfirm} label="Confirm password" />
               )}
 
+              {mode === "register" && <div className="space-y-1.5">
+                <label className="flex items-start gap-2.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    aria-invalid={Boolean(termsValidationError)}
+                    aria-describedby={termsValidationError ? "terms-acceptance-error" : undefined}
+                    onChange={(event) => { setTermsAccepted(event.target.checked); if (event.target.checked) setTermsValidationError(null); }}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-500"
+                  />
+                  <span>I have read and agree to the <Link href="/terms" target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2" style={{ color: "var(--accent)" }}>Terms &amp; Conditions</Link>{termsVersion ? ` (version ${termsVersion})` : ""}.</span>
+                </label>
+                {termsValidationError && <p id="terms-acceptance-error" role="alert" className="text-xs" style={{ color: "var(--status-error-text)" }}>{termsValidationError}</p>}
+                {termsLoading && <p className="text-xs" style={{ color: "var(--text-muted)" }}>Loading current Terms version…</p>}
+                {termsLoadError && <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: "var(--status-error-text)" }}><p role="alert">{termsLoadError}</p><button type="button" onClick={() => { setTermsVersion(""); setTermsLoadError(null); setTermsLoading(true); fetchTermsVersion().then(setTermsVersion).catch((err) => setTermsLoadError(err instanceof Error ? err.message : "Could not load the current terms.")).finally(() => setTermsLoading(false)); }} className="underline underline-offset-2">Retry</button></div>}
+              </div>}
+
               {mode === "register" && TURNSTILE_SITE_KEY && (
                 <Turnstile key={captchaRound} siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
               )}
@@ -351,7 +394,7 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
               {/* Submit */}
               <div className="pt-1">
                 <button
-                  type="submit" disabled={loading}
+                  type="submit" disabled={loading || (mode === "register" && (termsLoading || !termsVersion))}
                   className="relative w-full py-3 text-white text-[13px] font-semibold rounded-xl overflow-hidden transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed group"
                   style={{
                     background: "linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%)",
@@ -382,7 +425,8 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
               </div>
             </form>
 
-            {/* Divider + mode toggle */}
+            {/* Divider + mode toggle — only shown in invite flow */}
+            {inviteToken && (
             <div className="mt-6 space-y-4">
               <Divider label={mode === "login" ? `New to ${BRAND.name}?` : "Already have an account?"} />
               <button
@@ -397,6 +441,17 @@ export default function LoginForm({ onLogin, onRegister, error, onClearError, de
                 {mode === "login" ? "Create a free account →" : "← Back to sign in"}
               </button>
             </div>
+            )}
+            <Link
+              href="/"
+              className="mt-5 flex items-center justify-center gap-1.5 text-[13px] transition-colors"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="w-3.5 h-3.5">
+                <path d="M19 12H5M12 5l-7 7 7 7" />
+              </svg>
+              Back to home
+            </Link>
           </div>
         </div>
       </div>

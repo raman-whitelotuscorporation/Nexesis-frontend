@@ -23,7 +23,7 @@ interface AuthContextValue {
   authState: AuthState;
   authError: string | null;
   login: (email: string, password: string, captchaToken?: string) => Promise<void>;
-  register: (email: string, displayName: string, password: string, organizationName?: string, inviteToken?: string, captchaToken?: string) => Promise<void>;
+  register: (email: string, displayName: string, password: string, termsAccepted: boolean, termsVersion: string, organizationName?: string, inviteToken?: string, captchaToken?: string) => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (displayName?: string, avatarUrl?: string) => Promise<User>;
   changePassword: (current: string, next: string) => Promise<void>;
@@ -82,13 +82,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     displayName: string,
     password: string,
+    termsAccepted: boolean,
+    termsVersion: string,
     organizationName?: string,
     inviteToken?: string,
     captchaToken?: string,
   ) => {
     setAuthError(null);
     try {
-      const tokens = await apiRegister(email, displayName, password, organizationName, inviteToken, captchaToken);
+      const tokens = await apiRegister(email, displayName, password, termsAccepted, termsVersion, organizationName, inviteToken, captchaToken);
       saveTokens(tokens);
       expiredFiredRef.current = false;
       const u = await getMe();

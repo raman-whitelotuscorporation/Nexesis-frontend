@@ -59,7 +59,7 @@ export default function Constellation({ lit, current, done }: Props) {
               x2={C}
               y2={C}
               pathLength={1}
-              stroke={on ? "url(#wl-beam-grad)" : "rgba(255,255,255,0.1)"}
+              stroke={on ? "url(#wl-beam-grad)" : "rgba(var(--lp-ink),0.12)"}
               className={`wl-beam${on ? " is-on" : ""}`}
             />
           );

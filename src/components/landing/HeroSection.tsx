@@ -1,4 +1,5 @@
-import Link from "next/link";
+"use client";
+import { openRegisterInterest } from "./RegisterInterest";
 import { GmailLogo, GoogleCalLogo, GoogleDriveLogo, JiraLogo, SlackLogo, TeamsLogo } from "@/lib/pluginIcons";
 import { Ico, ICON_ARROW, ICON_CHECK } from "./ui";
 import { BRAND } from "@/lib/brand";
@@ -21,7 +22,7 @@ export default function HeroSection() {
         <div className="hero-row">
           <div className="hero-copy">
 
-            <h1 className="hero-title" style={{ color: "rgba(255,255,255,.97)" }}>
+            <h1 className="hero-title" style={{ color: "var(--lp-strong)" }}>
               <span className="sr-only">{BRAND.tagline.replace(/\s+/g, " ")}</span>
               <span className="block hero-line" aria-hidden>
                 {LINE1_TEXT}
@@ -38,10 +39,10 @@ export default function HeroSection() {
             </p>
 
             <div className="hero-cta">
-              <Link href="/signup" className="landing-btn-primary">
-                Get Started Free
+              <button type="button" onClick={openRegisterInterest} className="landing-btn-primary">
+                Register your interest
                 <Ico d={ICON_ARROW} sw={2.5} className="w-4 h-4" />
-              </Link>
+              </button>
               <a href="#how-it-works" className="landing-btn-secondary">
                 See How It Works
                 <Ico d="M12 5v14M19 12l-7 7-7-7" sw={2} />

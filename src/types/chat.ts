@@ -87,6 +87,9 @@ export interface KBDocument {
   created_at: string | null;
   updated_at: string | null;
   company_visible?: boolean;
+  visibility?: "private" | "team" | "organization" | "public";
+  user_id?: string;
+  tenant_id?: string;
   error_message?: string | null;
 }
 

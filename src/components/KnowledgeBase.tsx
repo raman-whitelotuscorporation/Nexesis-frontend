@@ -1,10 +1,16 @@
 "use client";
 import { useState, useRef, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   ingestText,
   ingestFile,
   deleteDocument,
-  publishDocument,
+  fetchDocumentVisibility,
+  fetchOrganizationMembers,
+  fetchTeams,
+  setDocumentVisibility,
+  type DocumentVisibility,
+  type DocumentVisibilityDetails,
 } from "@/lib/api";
 import { openDocumentFromApplication } from "@/lib/documentNavigation";
 import { pushNotification } from "@/hooks/useNotifications";
@@ -12,6 +18,8 @@ import { useDocuments } from "@/hooks/useDocuments";
 import type { KBDocument } from "@/types/chat";
 import { DocIcon } from "./icons";
 import { ACCEPTED_FILE_TYPES } from "@/lib/config";
+import { useAuthorization } from "@/hooks/useAuthorization";
+import { useAuth } from "@/hooks/useAuth";
 
 type Props = {
   onClose: () => void;
@@ -80,9 +88,16 @@ function StatusBadge({ status }: { status: KBDocument["status"] }) {
 export default function KnowledgeBase({
   onClose,
   defaultTab = "docs",
-  isAdmin = false,
 }: Props) {
   const { docs, setDocs, loading, error: fetchError, refresh } = useDocuments();
+  const { can } = useAuthorization();
+  const { user } = useAuth();
+  const canCreate = can("documents.create", "organization");
+  const canShare = can("documents.share") || can("documents.manage");
+  const canPublishPublic = can("documents.publish_public");
+  const canUnpublish = can("documents.unpublish");
+  const { data: teams = [] } = useQuery({ queryKey: ["rbac", "teams"], queryFn: fetchTeams, enabled: canShare && can("teams.view") });
+  const { data: members = [] } = useQuery({ queryKey: ["organizationMembers"], queryFn: fetchOrganizationMembers, enabled: canShare && can("users.view", "organization") });
   const [uploading, setUploading] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [tab, setTab] = useState<"docs" | "text" | "file">(defaultTab);
@@ -91,6 +106,14 @@ export default function KnowledgeBase({
   const [dragging, setDragging] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [docSearch, setDocSearch] = useState("");
+  const [editingVisibilityId, setEditingVisibilityId] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<DocumentVisibility>("private");
+  const [selectedTeamIds, setSelectedTeamIds] = useState<string[]>([]);
+  const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+  const [grantPermission, setGrantPermission] = useState<DocumentVisibilityDetails["permission_key"]>("documents.view");
+  const [savingVisibility, setSavingVisibility] = useState(false);
+  const activeTab = canCreate ? tab : "docs";
+  const availableTabs = canCreate ? (["docs", "text", "file"] as const) : (["docs"] as const);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Combine fetch error and mutation error for display; mutation error takes precedence.
@@ -188,21 +211,43 @@ export default function KnowledgeBase({
     }
   }
 
-  async function handlePublish(
-    docId: string,
-    source: string,
-    published: boolean,
-  ) {
+  async function openVisibilityEditor(docId: string) {
+    setMutationError(null);
     try {
-      await publishDocument(docId, published);
+      const current = await fetchDocumentVisibility(docId);
+      setVisibility(current.visibility);
+      setSelectedTeamIds(current.team_ids);
+      setSelectedUserIds(current.user_ids);
+      setGrantPermission(current.permission_key);
+      setEditingVisibilityId(docId);
+    } catch (e: unknown) {
+      setMutationError(e instanceof Error ? e.message : "Could not load document access settings.");
+    }
+  }
+
+  async function saveVisibility(docId: string, source: string) {
+    if (visibility === "team" && selectedTeamIds.length === 0) {
+      setMutationError("Choose at least one team for team visibility.");
+      return;
+    }
+    setSavingVisibility(true);
+    setMutationError(null);
+    try {
+      const result = await setDocumentVisibility(docId, {
+        visibility,
+        team_ids: visibility === "team" ? selectedTeamIds : [],
+        user_ids: selectedUserIds,
+        permission_key: grantPermission,
+      });
       setDocs((prev) =>
         prev.map((d) =>
-          d.doc_id === docId ? { ...d, company_visible: published } : d,
+          d.doc_id === docId ? { ...d, ...result, company_visible: visibility === "organization" } : d,
         ),
       );
+      setEditingVisibilityId(null);
       pushNotification(
         "success",
-        published ? "Document published" : "Document unpublished",
+        visibility === "public" ? "Document published" : "Document access updated",
         `"${source}" visibility updated.`,
       );
     } catch (e: unknown) {
@@ -211,6 +256,8 @@ export default function KnowledgeBase({
           ? e.message
           : "Failed to update document visibility.",
       );
+    } finally {
+      setSavingVisibility(false);
     }
   }
 
@@ -284,17 +331,17 @@ export default function KnowledgeBase({
           className="flex px-5 shrink-0"
           style={{ borderBottom: "1px solid var(--border)" }}
         >
-          {(["docs", "text", "file"] as const).map((t) => (
+          {availableTabs.map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
               className={`py-2.5 px-3 text-xs mr-2 border-b-2 transition-colors ${
-                tab === t
+                activeTab === t
                   ? "border-[var(--accent)] font-medium"
                   : "border-transparent hover:opacity-80"
               }`}
               style={{
-                color: tab === t ? "var(--accent-text)" : "var(--text-muted)",
+                color: activeTab === t ? "var(--accent-text)" : "var(--text-muted)",
               }}
             >
               {t === "docs"
@@ -325,7 +372,7 @@ export default function KnowledgeBase({
         {/* Content */}
         <div className="flex-1 overflow-y-auto px-5 py-3">
           {/* Documents list */}
-          {tab === "docs" && (
+          {activeTab === "docs" && (
             <>
               {loading ? (
                 <p className="text-sm text-gray-400 text-center py-8">
@@ -427,9 +474,9 @@ export default function KnowledgeBase({
                               View ↗
                             </button>
                             <StatusBadge status={doc.status} />
-                            {doc.company_visible && (
-                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                                Company
+                            {(doc.visibility || (doc.company_visible ? "organization" : "private")) && (
+                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full" style={{ background: "var(--accent-glow)", color: "var(--accent-text)" }}>
+                                {doc.visibility || (doc.company_visible ? "organization" : "private")}
                               </span>
                             )}
                           </div>
@@ -501,32 +548,44 @@ export default function KnowledgeBase({
                               </button>
                             </div>
                           )}
+                          {editingVisibilityId === doc.doc_id && (
+                            <div className="mt-3 space-y-3 rounded-xl p-3" style={{ border: "1px solid var(--border)", background: "var(--surface-card)" }}>
+                              <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>Document access</p><button type="button" onClick={() => setEditingVisibilityId(null)} className="text-xs" style={{ color: "var(--text-muted)" }}>Close</button></div>
+                              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Visibility
+                                <select value={visibility} onChange={(e) => setVisibility(e.target.value as DocumentVisibility)} className="mt-1 w-full rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--surface-input)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
+                                  <option value="private">Private</option>
+                                  {canShare && <><option value="team">Selected teams</option><option value="organization">Organisation</option></>}
+                                  {(canPublishPublic || visibility === "public") && <option value="public" disabled={!canPublishPublic || doc.status !== "COMPLETED"}>Public {canPublishPublic ? "(publish)" : "(read only)"}</option>}
+                                </select>
+                              </label>
+                              <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Shared permission
+                                <select value={grantPermission} onChange={(e) => setGrantPermission(e.target.value as DocumentVisibilityDetails["permission_key"])} className="mt-1 w-full rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--surface-input)", border: "1px solid var(--border)", color: "var(--text-primary)" }}>
+                                  <option value="documents.view">View</option>
+                                  {can("permissions.grant", "organization") && can("documents.update", "organization") && <option value="documents.update">Update</option>}
+                                  {can("permissions.grant", "organization") && can("documents.delete", "organization") && <option value="documents.delete">Delete</option>}
+                                </select>
+                              </label>
+                              {visibility === "team" && <fieldset className="space-y-1"><legend className="text-xs font-medium mb-1" style={{ color: "var(--text-secondary)" }}>Teams with access</legend>{teams.map((team) => <label key={team.team_id} className="flex items-center gap-2 text-xs" style={{ color: "var(--text-primary)" }}><input type="checkbox" checked={selectedTeamIds.includes(team.team_id)} onChange={(e) => setSelectedTeamIds((current) => e.target.checked ? [...new Set([...current, team.team_id])] : current.filter((id) => id !== team.team_id))} />{team.name}</label>)}{teams.length === 0 && <p className="text-xs" style={{ color: "var(--text-muted)" }}>No teams are available.</p>}</fieldset>}
+                              {can("users.view", "organization") && <fieldset className="space-y-1"><legend className="text-xs font-medium mb-1" style={{ color: "var(--text-secondary)" }}>Additional people with view access</legend><div className="max-h-28 overflow-y-auto space-y-1">{members.filter((member) => member.is_active && member.user_id !== doc.user_id).map((member) => <label key={member.user_id} className="flex items-center gap-2 text-xs" style={{ color: "var(--text-primary)" }}><input type="checkbox" checked={selectedUserIds.includes(member.user_id)} onChange={(e) => setSelectedUserIds((current) => e.target.checked ? [...new Set([...current, member.user_id])] : current.filter((id) => id !== member.user_id))} />{member.display_name} · {member.email}</label>)}</div></fieldset>}
+                              <button type="button" disabled={savingVisibility || (visibility === "public" && (!canPublishPublic || doc.status !== "COMPLETED")) || (doc.visibility === "public" && !canUnpublish)} onClick={() => void saveVisibility(doc.doc_id, doc.source)} className="rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" style={{ background: "var(--accent)" }}>{savingVisibility ? "Saving…" : visibility === "public" ? "Publish publicly" : "Save access"}</button>
+                            </div>
+                          )}
                         </div>
                         <div className="ml-3 flex items-center gap-1.5 shrink-0 mt-0.5">
-                          {isAdmin && doc.status === "COMPLETED" && (
+                          {canShare && (doc.visibility !== "public" || canUnpublish) && (
                             <button
-                              onClick={() =>
-                                handlePublish(
-                                  doc.doc_id,
-                                  doc.source,
-                                  !Boolean(doc.company_visible),
-                                )
-                              }
+                              onClick={() => void openVisibilityEditor(doc.doc_id)}
                               className="text-xs px-2 py-1 rounded-lg transition-colors"
                               style={{
                                 color: "var(--accent-text)",
                                 border: "1px solid var(--border)",
                               }}
-                              title={
-                                doc.company_visible
-                                  ? "Make private"
-                                  : "Publish to company"
-                              }
+                              title="Manage document visibility and sharing"
                             >
-                              {doc.company_visible ? "Make private" : "Publish"}
+                              Share
                             </button>
                           )}
-                          <button
+                          {((doc.user_id === user?.user_id && can("documents.delete")) || can("documents.manage")) && <button
                             onClick={() => setConfirmDeleteId(doc.doc_id)}
                             className="text-xs px-2 py-1 rounded-lg transition-colors flex items-center gap-1"
                             style={{ color: "#f87171" }}
@@ -545,7 +604,7 @@ export default function KnowledgeBase({
                               <path d="M9 6V4h6v2" />
                             </svg>
                             Remove
-                          </button>
+                          </button>}
                         </div>
                       </div>
                     ))
@@ -556,7 +615,7 @@ export default function KnowledgeBase({
           )}
 
           {/* Add text */}
-          {tab === "text" && (
+          {activeTab === "text" && canCreate && (
             <div className="space-y-3">
               <div>
                 <label
@@ -616,7 +675,7 @@ export default function KnowledgeBase({
           )}
 
           {/* Upload file */}
-          {tab === "file" && (
+          {activeTab === "file" && canCreate && (
             <div className="space-y-4">
               <div
                 className="border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all"

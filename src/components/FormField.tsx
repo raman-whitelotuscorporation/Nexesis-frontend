@@ -11,15 +11,16 @@ export function FormField({ label, hint, htmlFor, children }: { label: string; h
   );
 }
 
-export function FormInput({ value, onChange, type = "text", placeholder, disabled, id }: {
+export function FormInput({ value, onChange, type = "text", placeholder, disabled, id, autoComplete }: {
   value: string; onChange?: (v: string) => void;
-  type?: string; placeholder?: string; disabled?: boolean; id?: string;
+  type?: string; placeholder?: string; disabled?: boolean; id?: string; autoComplete?: string;
 }) {
   const [focused, setFocused] = useState(false);
   return (
     <input
       id={id}
       type={type}
+      autoComplete={autoComplete}
       value={value}
       onChange={(e) => onChange?.(e.target.value)}
       placeholder={placeholder}

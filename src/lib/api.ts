@@ -901,7 +901,7 @@ export interface OrganizationSummary {
   name: string;
   slug: string;
   owner_user_id: string | null;
-  membership_role: "ADMIN" | "MEMBER" | "VIEWER";
+  membership_role: string;
   member_count: number;
   created_at: string;
 }

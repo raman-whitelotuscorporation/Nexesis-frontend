@@ -18,10 +18,15 @@ export function useAuthorization() {
   function can(key: string, scopeType?: RbacScopeType, scopeId?: string): boolean {
     const snapshot = query.data;
     if (!snapshot) return false;
+    // Treat authorization responses as untrusted runtime data. During role
+    // changes a cached snapshot can briefly have an older or incomplete shape;
+    // a missing permission list must deny access instead of breaking the page.
+    const assignments = Array.isArray(snapshot.assignments) ? snapshot.assignments : [];
     const separator = key.lastIndexOf(".");
     const manageKey = separator > 0 ? `${key.slice(0, separator)}.manage` : "";
-    const rolePermission = snapshot.assignments.some((assignment) => {
-      return assignment.permissions.some((grant) => {
+    const rolePermission = assignments.some((assignment) => {
+      const permissions = Array.isArray(assignment?.permissions) ? assignment.permissions : [];
+      return permissions.some((grant) => {
         if (grant.key !== key && (!manageKey || grant.key !== manageKey)) return false;
         if (!scopeType) return true;
         if (scopeType === "platform") {

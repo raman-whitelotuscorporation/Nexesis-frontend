@@ -253,24 +253,6 @@ export default function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { can, authorization } = useAuthorization();
-  const hasTeamScopedAccess = authorization?.assignments.some((assignment) =>
-    assignment.assignment_scope_type === "team"
-    && assignment.permissions.some((grant) => grant.key === "teams.view" || grant.key === "teams.manage_members")
-  ) ?? false;
-  const hasPlatformAccess = [
-    "organizations.view", "organizations.create", "organizations.update", "organizations.manage_owners",
-    "users.view", "users.assign_role", "roles.view", "roles.create", "roles.update", "roles.delete",
-    "roles.assign", "roles.revoke", "permissions.view", "permissions.register", "permissions.grant", "permissions.revoke",
-  ].some((permission) => can(permission, "platform"));
-  const showAccessNav = can("users.view", "organization")
-    || can("teams.view", "organization")
-    || can("teams.manage_members", "organization")
-    || can("teams.create", "organization")
-    || can("roles.view", "organization")
-    || can("roles.assign", "organization")
-    || can("users.assign_role", "organization")
-    || hasTeamScopedAccess
-    || hasPlatformAccess;
   const showAnalyticsNav = can("analytics.view", "organization");
   const [searchOpen, setSearchOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -321,7 +303,7 @@ export default function Sidebar({
 
   const activeNav = pathname.startsWith("/analytics") ? "analytics" : pathname === "/plugins" ? "integrations" : pathname === "/settings" ? "settings" : pathname === "/team" ? "team" : pathname.startsWith("/app") ? "chat" : "chat";
   const visibleNavItems = NAV_ITEMS.filter((item) =>
-    (item.id !== "team" || showAccessNav) && (item.id !== "analytics" || showAnalyticsNav)
+    item.id !== "analytics" || showAnalyticsNav
   );
 
   const currentWidth = isRail ? 48 : sidebarWidth;

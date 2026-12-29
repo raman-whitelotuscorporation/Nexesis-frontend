@@ -30,6 +30,7 @@ export default function ChatPage() {
 
   const { user, authState } = useAuth();
   const { can } = useAuthorization();
+  const isViewer = user?.role === "VIEWER";
   const canUploadDocuments = can("documents.create", "organization");
   const storeSetActive = useSessionStore((s) => s.setActiveSessionId);
 
@@ -298,12 +299,12 @@ export default function ChatPage() {
         )}
         <div className="max-w-3xl mx-auto">
           <ChatInput
-            onSend={sendMessage} disabled={isStreaming} onStop={stopStreaming}
+            onSend={sendMessage} disabled={isStreaming} blocked={isViewer} onStop={stopStreaming}
             connectedPlugins={connectedPlugins} onOpenPlugins={handleOpenPlugins}
             onFileUpload={canUploadDocuments ? handleFileUpload : undefined}
           />
           <p className="text-center text-[11px] mt-2.5" style={{ color: "var(--text-muted)" }}>
-            Nexesis can make mistakes. Verify important information.
+            {isViewer ? "Chat is not available for Viewer accounts." : "Nexesis can make mistakes. Verify important information."}
           </p>
         </div>
       </div>

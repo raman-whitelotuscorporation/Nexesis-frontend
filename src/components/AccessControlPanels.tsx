@@ -308,7 +308,7 @@ function RolesPanel() {
   const [editing, setEditing] = useState<RbacRole | null>(null);
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
   const [roleSearch, setRoleSearch] = useState("");
-  const [roleSort, setRoleSort] = useState<"name-asc" | "name-desc" | "permissions">("name-asc");
+  const [roleSort, setRoleSort] = useState<"hierarchy" | "name-asc" | "name-desc" | "permissions">("hierarchy");
   const [roleName, setRoleName] = useState("");
   const [authority, setAuthority] = useState("100");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -402,7 +402,9 @@ function RolesPanel() {
   const visibleRoles = roles.filter((role) => {
     const query = roleSearch.trim().toLowerCase();
     return role.key !== "super_admin" && (!query || `${role.name} ${role.key} ${role.description ?? ""}`.toLowerCase().includes(query));
-  }).sort((a, b) => roleSort === "name-desc"
+  }).sort((a, b) => roleSort === "hierarchy"
+    ? b.authority_level - a.authority_level || a.name.localeCompare(b.name)
+    : roleSort === "name-desc"
     ? b.name.localeCompare(a.name)
     : roleSort === "permissions"
       ? b.permissions.length - a.permissions.length || a.name.localeCompare(b.name)
@@ -427,9 +429,9 @@ function RolesPanel() {
     <section className="rounded-2xl p-5 space-y-4" style={cardStyle}><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Role catalogue</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Each role has its own permissions. System roles are protected.</p></div>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_190px]">
         <input aria-label="Search roles" value={roleSearch} onChange={(event) => setRoleSearch(event.target.value)} placeholder="Search roles by name or description" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} />
-        <select aria-label="Sort roles" value={roleSort} onChange={(event) => setRoleSort(event.target.value as typeof roleSort)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="name-asc">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="permissions">Most permissions</option></select>
+        <select aria-label="Sort roles" value={roleSort} onChange={(event) => setRoleSort(event.target.value as typeof roleSort)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="hierarchy">Permission hierarchy</option><option value="name-asc">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="permissions">Most permissions</option></select>
       </div>
-      <div className="space-y-2">{visibleRoles.map((role) => <div key={role.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2" style={{ border: "1px solid var(--border)" }}><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{role.name}{role.is_system ? " · System" : ""}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{role.description || `${role.permissions.length} permissions`}</p></div>{can("roles.update", "organization") && (!role.is_system || role.can_update) && <button onClick={() => startEdit(role)} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Edit permissions</button>}{!role.is_system && can("roles.delete", "organization") && <button disabled={busy} onClick={() => { if (window.confirm(`Deactivate ${role.name}? Existing assignments will stop granting access.`)) void run(() => deactivateRbacRole(role.id)); }} className="rounded-lg px-2.5 py-1.5 text-xs" style={{ ...buttonStyle, color: "var(--status-error-text)" }}>Deactivate</button>}</div>)}
+      <div className="space-y-2">{visibleRoles.map((role) => <div key={role.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2" style={{ border: "1px solid var(--border)" }}><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{role.name}{role.is_system ? "" : " · Custom role"}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{role.description || `${role.permissions.length} permissions`}</p></div>{can("roles.update", "organization") && (!role.is_system || role.can_update) && <button onClick={() => startEdit(role)} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Edit permissions</button>}{!role.is_system && can("roles.delete", "organization") && <button disabled={busy} onClick={() => { if (window.confirm(`Deactivate ${role.name}? Existing assignments will stop granting access.`)) void run(() => deactivateRbacRole(role.id)); }} className="rounded-lg px-2.5 py-1.5 text-xs" style={{ ...buttonStyle, color: "var(--status-error-text)" }}>Deactivate</button>}</div>)}
         {visibleRoles.length === 0 && <p className="rounded-xl px-3 py-4 text-sm" style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>No roles match this search.</p>}
       </div>
       {can("roles.create", "organization") && can("permissions.view", "organization") && <button type="button" onClick={startCreate} className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={{ background: "var(--accent)" }}>Create role</button>}

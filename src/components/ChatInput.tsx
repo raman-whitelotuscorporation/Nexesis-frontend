@@ -15,6 +15,7 @@ type PickerItem = { id: string; name: string; description: string; icon: React.R
 type Props = {
   onSend: (text: string) => void;
   disabled: boolean;
+  blocked?: boolean;
   onStop?: () => void;
   connectedPlugins: Set<IntegrationProvider>;
   onOpenPlugins: () => void;
@@ -24,6 +25,7 @@ type Props = {
 export default function ChatInput({
   onSend,
   disabled,
+  blocked = false,
   onStop,
   connectedPlugins,
   onOpenPlugins,
@@ -115,7 +117,7 @@ export default function ChatInput({
 
   function handleSend() {
     const t = normalizeInput(value);
-    if (!t || disabled || t.length > MAX_LENGTH) return;
+    if (!t || disabled || blocked || t.length > MAX_LENGTH) return;
     onSend(t);
     setValue("");
     setActivePlugin(null);
@@ -153,7 +155,7 @@ export default function ChatInput({
   const activePluginObj = activePlugin
     ? PLUGINS.find((p) => p.id === activePlugin)
     : null;
-  const canSend = !disabled && !!value.trim() && !overLimit;
+  const canSend = !disabled && !blocked && !!value.trim() && !overLimit;
 
   return (
     <div className="relative">
@@ -308,6 +310,7 @@ export default function ChatInput({
           {/* + button */}
           <button
             onClick={() => setPickerOpen((o) => !o)}
+            disabled={blocked}
             className="shrink-0 w-7 h-7 rounded-xl flex items-center justify-center transition-all mb-0.5 icon-btn"
             style={
               pickerOpen
@@ -336,7 +339,9 @@ export default function ChatInput({
             className="flex-1 resize-none outline-none text-sm py-1 min-h-[36px] max-h-[160px] bg-transparent leading-relaxed"
             style={{ color: "var(--text-primary)" }}
             placeholder={
-              connectedList.length > 0
+              blocked
+                ? "Chat is unavailable for Viewer accounts"
+                : connectedList.length > 0
                 ? "Ask anything — use + to attach tools or files"
                 : "Ask anything — use + to attach files"
             }
@@ -344,13 +349,13 @@ export default function ChatInput({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={handleKey}
-            disabled={disabled}
+            disabled={disabled || blocked}
             rows={1}
             spellCheck
             autoFocus
           />
 
-          {disabled ? (
+          {disabled && !blocked ? (
             <button
               onClick={onStop}
               className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-200 mb-0.5"

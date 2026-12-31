@@ -1115,3 +1115,228 @@ export async function disconnectPlugin(pluginName: string): Promise<void> {
   });
   if (!res.ok && res.status !== 404) throw new Error(`Failed to disconnect plugin (HTTP ${res.status})`);
 }
+
+
+// ── Billing & Subscription ────────────────────────────────────────────────────
+
+import type {
+  Plan,
+  Subscription,
+  SubscriptionResponse,
+  UsageResponse,
+  PaymentHistoryResponse,
+  BillingCycle,
+} from "@/types/billing";
+
+export async function fetchPlans(currency?: string): Promise<Plan[]> {
+  const params = currency ? `?currency=${encodeURIComponent(currency)}` : "";
+  const res = await fetch(`${BASE_URL}/api/plans${params}`);
+  if (!res.ok) throw new Error("Failed to fetch plans");
+  const data = await res.json();
+  return data.plans ?? [];
+}
+
+export async function fetchPlan(planKey: string, currency?: string): Promise<Plan> {
+  const params = currency ? `?currency=${encodeURIComponent(currency)}` : "";
+  const res = await fetch(`${BASE_URL}/api/plans/${encodeURIComponent(planKey)}${params}`);
+  if (!res.ok) throw new Error("Plan not found");
+  return res.json();
+}
+
+export async function fetchSubscription(): Promise<SubscriptionResponse> {
+  const res = await authFetch(`${BASE_URL}/api/billing/subscription`);
+  if (res.status === 404) {
+    const data = await res.json().catch(() => ({}));
+    return { subscription: null as unknown as Subscription, has_subscription: false, ...data };
+  }
+  if (!res.ok) throw new Error("Failed to fetch subscription");
+  return res.json();
+}
+
+export async function fetchUsage(): Promise<UsageResponse> {
+  const res = await authFetch(`${BASE_URL}/api/billing/usage`);
+  if (!res.ok) throw new Error("Failed to fetch usage");
+  return res.json();
+}
+
+export async function fetchPaymentHistory(
+  limit = 20,
+  offset = 0
+): Promise<PaymentHistoryResponse> {
+  const res = await authFetch(
+    `${BASE_URL}/api/billing/payments?limit=${limit}&offset=${offset}`
+  );
+  if (!res.ok) throw new Error("Failed to fetch payment history");
+  return res.json();
+}
+
+// ── Stripe Integration ────────────────────────────────────────────────────────
+
+export interface StripeStatus {
+  enabled: boolean;
+  publishable_key: string | null;
+  test_mode: boolean;
+}
+
+export interface CheckoutSession {
+  session_id: string;
+  url: string;
+  message?: string;
+}
+
+export interface PortalSession {
+  url: string;
+}
+
+// ── Admin Billing Dashboard ───────────────────────────────────────────────────
+
+export interface AdminSubscription {
+  id: number;
+  tenant_id: string;
+  organization_name: string;
+  plan_key: string;
+  plan_name: string;
+  status: string;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  trial_ends_at: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  created_at: string;
+}
+
+export interface AdminSubscriptionDetail extends AdminSubscription {
+  billing_cycle: string | null;
+  currency: string | null;
+  amount_cents: number | null;
+  trial_started_at: string | null;
+  current_period_start: string | null;
+  canceled_at: string | null;
+  cancellation_reason: string | null;
+  max_users: number;
+  daily_document_limit: number | null;
+  monthly_token_limit: number | null;
+  storage_limit_mb: number | null;
+  custom_max_users: number | null;
+  custom_daily_document_limit: number | null;
+  custom_monthly_token_limit: number | null;
+  custom_storage_limit_mb: number | null;
+  custom_features: Record<string, unknown> | null;
+}
+
+export interface AdminBillingAnalytics {
+  summary: {
+    total_subscriptions: number;
+    active_subscriptions: number;
+    trialing_subscriptions: number;
+    canceled_subscriptions: number;
+    past_due_subscriptions: number;
+  };
+  status_breakdown: Record<string, number>;
+  plans_breakdown: Array<{ plan_key: string; plan_name: string; count: number }>;
+  revenue_30d: Record<string, number>;
+  mrr: Record<string, number>;
+  new_subscriptions_30d: number;
+  cancellations_30d: number;
+  trials_ending_soon: number;
+}
+
+export interface AdminRevenueReport {
+  period_days: number;
+  time_series: Array<{
+    date: string;
+    currency: string;
+    amount_cents: number;
+    payment_count: number;
+  }>;
+  totals: Record<string, { amount_cents: number; count: number }>;
+}
+
+export async function fetchAdminSubscriptions(params?: {
+  status?: string;
+  plan_key?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{ subscriptions: AdminSubscription[]; total_count: number }> {
+  const query = new URLSearchParams();
+  if (params?.status) query.set("status", params.status);
+  if (params?.plan_key) query.set("plan_key", params.plan_key);
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.offset) query.set("offset", String(params.offset));
+  const search = query.toString();
+  const res = await authFetch(`${BASE_URL}/api/admin/billing/subscriptions${search ? `?${search}` : ""}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? `Failed to fetch subscriptions (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchAdminSubscription(tenantId: string): Promise<{
+  subscription: AdminSubscriptionDetail;
+  usage: { tokens_used: number; documents_today: number; documents_total: number; storage_used_bytes: number } | null;
+}> {
+  const res = await authFetch(`${BASE_URL}/api/admin/billing/subscriptions/${encodeURIComponent(tenantId)}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? `Failed to fetch subscription (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function updateAdminSubscription(
+  tenantId: string,
+  updates: {
+    custom_max_users?: number | null;
+    custom_daily_document_limit?: number | null;
+    custom_monthly_token_limit?: number | null;
+    custom_storage_limit_mb?: number | null;
+    custom_features?: Record<string, unknown> | null;
+    status?: string;
+  }
+): Promise<{ message: string }> {
+  const res = await authFetch(`${BASE_URL}/api/admin/billing/subscriptions/${encodeURIComponent(tenantId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tenant_id: tenantId, ...updates }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? `Failed to update subscription (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function extendAdminTrial(
+  tenantId: string,
+  days: number
+): Promise<{ message: string; trial_ends_at: string }> {
+  const res = await authFetch(`${BASE_URL}/api/admin/billing/subscriptions/${encodeURIComponent(tenantId)}/extend-trial`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tenant_id: tenantId, days }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? `Failed to extend trial (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchAdminBillingAnalytics(): Promise<AdminBillingAnalytics> {
+  const res = await authFetch(`${BASE_URL}/api/admin/billing/analytics`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? `Failed to fetch analytics (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchAdminRevenueReport(days = 30): Promise<AdminRevenueReport> {
+  const res = await authFetch(`${BASE_URL}/api/admin/billing/revenue?days=${days}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message ?? `Failed to fetch revenue report (HTTP ${res.status})`);
+  }
+  return res.json();
+}

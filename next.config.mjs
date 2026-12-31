@@ -23,7 +23,7 @@ const securityHeaders = [
   // Disable browser features the app does not use.
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), payment=()",
+    value: "camera=(), microphone=(), geolocation=(), payment=(self \"https://api.razorpay.com\")",
   },
   // Content-Security-Policy:
   //   - default-src 'self'          — block everything not explicitly allowed
@@ -39,11 +39,11 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ""}`,
-      "frame-src https://challenges.cloudflare.com",
+      `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://checkout.razorpay.com${isDev ? " 'unsafe-eval'" : ""}`,
+      "frame-src https://challenges.cloudflare.com https://api.razorpay.com https://checkout.razorpay.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
-      `connect-src 'self' ${apiOrigin}`,
+      `connect-src 'self' ${apiOrigin} https://api.razorpay.com https://lumberjack.razorpay.com`,
       "font-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",

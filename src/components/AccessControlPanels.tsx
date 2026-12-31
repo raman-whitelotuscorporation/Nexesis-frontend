@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuthorization } from "@/hooks/useAuthorization";
+import ui from "@/components/WorkspaceUI.module.css";
 import {
   addTeamMember,
   createPlatformOrganization,
@@ -56,7 +57,7 @@ import {
   resolvePermissionAccessRequest,
 } from "@/lib/api";
 
-type PanelName = "teams" | "roles" | "platform" | "my_access" | "billing" | "activity";
+type PanelName = "teams" | "roles" | "platform" | "my_access" | "activity";
 type Props = { panel: PanelName };
 const cardStyle = { background: "var(--surface-card)", border: "1px solid var(--border)" } as const;
 const inputStyle = { background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" } as const;
@@ -90,6 +91,36 @@ function permissionName(key: string): string {
   const actionName = actionParts.join(" ").replace(/[_-]+/g, " ");
   const label = [actionName, resourceName].filter(Boolean).join(" ");
   return label ? label.charAt(0).toUpperCase() + label.slice(1) : key;
+}
+
+function permissionCategory(key: string): string {
+  const resource = key.split(".")[0] ?? "access";
+  const labels: Record<string, string> = {
+    activity: "Activity", analytics: "Analytics", billing: "Billing", documents: "Documents",
+    organization: "Organisation", organizations: "Organisations", permissions: "Permissions",
+    roles: "Roles", teams: "Departments", users: "Members",
+  };
+  return labels[resource] ?? resource.replace(/[_-]+/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function groupPermissionGrants(grants: PermissionGrant[]) {
+  const unique = new Map<string, { key: string; description?: string; scopes: Set<string> }>();
+  grants.forEach((grant) => {
+    const existing = unique.get(grant.key) ?? { key: grant.key, description: grant.description, scopes: new Set<string>() };
+    existing.scopes.add(grant.scope_type);
+    if (!existing.description && grant.description) existing.description = grant.description;
+    unique.set(grant.key, existing);
+  });
+  const grouped = new Map<string, Array<{ key: string; description?: string; scopes: Set<string> }>>();
+  unique.forEach((grant) => {
+    const category = permissionCategory(grant.key);
+    grouped.set(category, [...(grouped.get(category) ?? []), grant]);
+  });
+  return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
+}
+
+function ExpandChevron() {
+  return <svg className={ui.chevron} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>;
 }
 
 function activityActionLabel(action: string): string {
@@ -190,6 +221,7 @@ function TeamPanel() {
   const [memberId, setMemberId] = useState("");
   const [departmentSearch, setDepartmentSearch] = useState("");
   const [departmentSort, setDepartmentSort] = useState<"name-asc" | "name-desc" | "newest">("name-asc");
+  const [joinStates, setJoinStates] = useState<Record<string, "pending" | "joined">>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const canViewTeams = can("teams.view");
@@ -217,12 +249,11 @@ function TeamPanel() {
   const teamMembers = Array.isArray(teamMembersQuery.data)
     ? teamMembersQuery.data.filter((member) => Boolean(member && typeof member.user_id === "string"))
     : [];
-  const requestsQuery = useQuery<TeamMembershipRequest[]>({ queryKey: ["rbac", "team-requests", authorization?.tenant_id ?? "", user?.user_id ?? "", selectedTeamId], queryFn: () => fetchTeamMembershipRequests(selectedTeamId), enabled: Boolean(selectedTeamId) && can("teams.manage_members", "team", selectedTeamId) });
-  const requests = Array.isArray(requestsQuery.data) ? requestsQuery.data : [];
   const assignedIds = useMemo(() => new Set(teamMembers.map((item) => item.user_id)), [teamMembers]);
-  const loadError = [teamsQuery, eligibleMembersQuery, teamMembersQuery, requestsQuery]
+  const loadError = [teamsQuery, eligibleMembersQuery, teamMembersQuery]
     .map((query) => query.isError ? queryErrorMessage(query.error) : null)
     .find((message): message is string => Boolean(message)) ?? null;
+  const joinState = joinStates[selectedTeamId];
 
   async function run(action: () => Promise<unknown>, success?: string) {
     setBusy(true); setError(null);
@@ -237,6 +268,24 @@ function TeamPanel() {
       if (success) setError(null);
     } catch (err) { setError(err instanceof Error ? err.message : "Department operation failed"); }
     finally { setBusy(false); }
+  }
+
+  async function joinSelectedTeam() {
+    if (!selectedTeamId) return;
+    setBusy(true); setError(null);
+    try {
+      await requestTeamMembership(selectedTeamId);
+      setJoinStates((current) => ({ ...current, [selectedTeamId]: selectedTeam?.is_creator ? "joined" : "pending" }));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["rbac", "team-members"] }),
+        qc.invalidateQueries({ queryKey: ["rbac", "team-requests"] }),
+        qc.invalidateQueries({ queryKey: ["rbac", "me"] }),
+      ]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not request department membership.";
+      if (/already pending/i.test(message)) setJoinStates((current) => ({ ...current, [selectedTeamId]: "pending" }));
+      else setError(message);
+    } finally { setBusy(false); }
   }
 
   return <div className="space-y-5">
@@ -269,7 +318,7 @@ function TeamPanel() {
         {selectedTeam && can("teams.update", "organization") && <TeamEditForm key={selectedTeamId} team={selectedTeam} busy={busy} canDelete={can("teams.delete", "organization")} onSave={(nextName, nextDescription) => void run(() => updateTeam(selectedTeamId, nextName, nextDescription))} onDelete={() => { if (window.confirm("Deactivate this department and revoke its memberships?")) void run(() => deactivateTeam(selectedTeamId)); }} />}
         {canManageMembers && <form className="grid gap-2 sm:grid-cols-[1fr_auto]" onSubmit={(event) => { event.preventDefault(); if (!memberId) return; void run(() => addTeamMember(selectedTeamId, memberId)); }}>
           <select aria-label="Organisation colleague" value={memberId} onChange={(e) => setMemberId(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="">Select a colleague</option>{eligibleMembers.map((item) => <option key={item.user_id} value={item.user_id}>{item.display_name} · {item.email}</option>)}</select>
-          <button disabled={busy || !memberId} className="rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50" style={buttonStyle}>Add colleague</button>
+          <button disabled={busy || !memberId} className="rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50" style={buttonStyle}>Add member</button>
         </form>}
         <div className="divide-y" style={{ borderColor: "var(--border)" }}>
           {teamMembers.map((member) => {
@@ -280,11 +329,7 @@ function TeamPanel() {
         </div>
       </>}
     </section>
-    {selectedTeamId && canManageMembers && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Requests to join {selectedTeam?.name ?? "department"}</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Review each colleague’s request separately from department membership.</p></div><span className="rounded-full px-2.5 py-1 text-xs" style={{ background: "var(--surface-hover)", color: "var(--text-secondary)" }}>{requests.length} pending</span></div>
-      {requests.length ? <div className="divide-y rounded-xl" style={{ border: "1px solid var(--border)", borderColor: "var(--border)" }}>{requests.map((request) => <div key={request.request_id} className="flex flex-wrap items-center gap-3 px-3 py-3"><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{request.display_name}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>Requested {new Date(request.requested_at).toLocaleString()}</p></div><button disabled={busy} onClick={() => void run(() => resolveTeamMembershipRequest(selectedTeamId, request.request_id, "approve"))} className="rounded-lg px-3 py-1.5 text-xs" style={buttonStyle}>Approve</button><button disabled={busy} onClick={() => void run(() => resolveTeamMembershipRequest(selectedTeamId, request.request_id, "reject"))} className="rounded-lg px-3 py-1.5 text-xs" style={buttonStyle}>Reject</button></div>)}</div> : <p className="rounded-xl px-3 py-4 text-sm" style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>No colleagues have requested to join this department.</p>}
-    </section>}
-    {selectedTeamId && !assignedIds.has(user?.user_id ?? "") && <section className="rounded-2xl p-5 flex items-center justify-between gap-3" style={cardStyle}><div><h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Join {selectedTeam?.name ?? "department"}</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{selectedTeam?.is_creator ? "You created this department, so you can join it right away." : "Your request must be approved by a department manager."}</p></div><button disabled={busy} onClick={() => void run(() => requestTeamMembership(selectedTeamId))} className="rounded-lg px-3 py-2 text-sm" style={buttonStyle}>{selectedTeam?.is_creator ? "Join department" : "Request to join"}</button></section>}
+    {selectedTeamId && !assignedIds.has(user?.user_id ?? "") && joinState !== "joined" && <section className="rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3" style={cardStyle}><div><h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{joinState === "pending" ? "Request sent" : `Join ${selectedTeam?.name ?? "department"}`}</h2><p className="mt-1 text-xs" style={{ color: joinState === "pending" ? "var(--status-success-text)" : "var(--text-muted)" }} role={joinState === "pending" ? "status" : undefined}>{joinState === "pending" ? "Your request is waiting for a department manager to review it." : selectedTeam?.is_creator ? "You created this department, so you can join it right away." : "Your request must be approved by a department manager."}</p></div>{joinState === "pending" ? <span className={ui.permissionCount}>Pending approval</span> : <button disabled={busy} onClick={() => void joinSelectedTeam()} className="rounded-lg px-3 py-2 text-sm" style={buttonStyle}>{selectedTeam?.is_creator ? "Join department" : "Request to join"}</button>}</section>}
   </div>;
 }
 
@@ -298,6 +343,12 @@ function roleKeyFromName(name: string): string {
   const value = name.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "");
   if (!value) return "";
   return (/^[a-z]/.test(value) ? value : `role-${value}`).slice(0, 80);
+}
+
+function roleHierarchyRank(role: RbacRole): number {
+  const rank: Record<string, number> = { owner: 0, admin: 1, manager: 2, member: 3, viewer: 4 };
+  if (role.is_system && role.key in rank) return rank[role.key];
+  return role.is_system ? 100 : 1000;
 }
 
 function RolesPanel() {
@@ -403,7 +454,7 @@ function RolesPanel() {
     const query = roleSearch.trim().toLowerCase();
     return role.key !== "super_admin" && (!query || `${role.name} ${role.key} ${role.description ?? ""}`.toLowerCase().includes(query));
   }).sort((a, b) => roleSort === "hierarchy"
-    ? b.authority_level - a.authority_level || a.name.localeCompare(b.name)
+    ? roleHierarchyRank(a) - roleHierarchyRank(b) || b.authority_level - a.authority_level || a.name.localeCompare(b.name)
     : roleSort === "name-desc"
     ? b.name.localeCompare(a.name)
     : roleSort === "permissions"
@@ -431,7 +482,7 @@ function RolesPanel() {
         <input aria-label="Search roles" value={roleSearch} onChange={(event) => setRoleSearch(event.target.value)} placeholder="Search roles by name or description" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} />
         <select aria-label="Sort roles" value={roleSort} onChange={(event) => setRoleSort(event.target.value as typeof roleSort)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="hierarchy">Permission hierarchy</option><option value="name-asc">Name A–Z</option><option value="name-desc">Name Z–A</option><option value="permissions">Most permissions</option></select>
       </div>
-      <div className="space-y-2">{visibleRoles.map((role) => <div key={role.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2" style={{ border: "1px solid var(--border)" }}><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{role.name}{role.is_system ? "" : " · Custom role"}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{role.description || `${role.permissions.length} permissions`}</p></div>{can("roles.update", "organization") && (!role.is_system || role.can_update) && <button onClick={() => startEdit(role)} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Edit permissions</button>}{!role.is_system && can("roles.delete", "organization") && <button disabled={busy} onClick={() => { if (window.confirm(`Deactivate ${role.name}? Existing assignments will stop granting access.`)) void run(() => deactivateRbacRole(role.id)); }} className="rounded-lg px-2.5 py-1.5 text-xs" style={{ ...buttonStyle, color: "var(--status-error-text)" }}>Deactivate</button>}</div>)}
+      <div className="space-y-2">{visibleRoles.map((role) => <div key={role.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2" style={{ border: "1px solid var(--border)" }}><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{role.name}{role.is_system ? "" : " · Custom role"}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{role.description || `${role.permissions.length} permissions`}</p></div>{can("roles.update", "organization") && (!role.is_system || role.can_update) && <button onClick={() => startEdit(role)} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Edit permissions</button>}{!role.is_system && can("roles.delete", "organization") && <button disabled={busy} onClick={() => { if (window.confirm(`Deactivate ${role.name}? Colleagues assigned to this role will lose its permissions. Review their assignments in Members and move anyone who still needs access to another role first. Continue?`)) void run(() => deactivateRbacRole(role.id)); }} className="rounded-lg px-2.5 py-1.5 text-xs" style={{ ...buttonStyle, color: "var(--status-error-text)" }}>Deactivate</button>}</div>)}
         {visibleRoles.length === 0 && <p className="rounded-xl px-3 py-4 text-sm" style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>No roles match this search.</p>}
       </div>
       {can("roles.create", "organization") && can("permissions.view", "organization") && <button type="button" onClick={startCreate} className="rounded-lg px-3 py-2 text-sm font-semibold text-white" style={{ background: "var(--accent)" }}>Create role</button>}
@@ -517,6 +568,7 @@ function MyAccessPanel() {
   const requests = Array.isArray(requestResponse) ? requestResponse : [];
   const selected = options.find((item) => `${item.scope_type}:${item.scope_id}:${item.permission_key}` === selectedRequest);
   const assignments = authorization?.assignments ?? [];
+  const isOrganizationOwner = assignments.some((item) => item.assignment_scope_type === "organization" && item.role_key === "owner");
   const directGrants = authorization?.direct_grants ?? [];
 
   async function submit(event: React.FormEvent) {
@@ -540,17 +592,32 @@ function MyAccessPanel() {
   return <div className="space-y-5">
     <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
       <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Your current access</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>See what each of your roles lets you do. Expand a role to view its permissions.</p></div>
-      {assignments.map((assignment) => <div key={assignment.assignment_id} className="rounded-xl p-3" style={{ background: "var(--surface-hover)" }}>
-        <details>
-          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{assignment.role_name}</span><span className="text-xs" style={{ color: "var(--text-muted)" }}>{permissionScopeLabel(assignment.assignment_scope_type)} · {assignment.permissions.length} permissions</span></summary>
-          {assignment.permissions.length ? <div className="mt-3 space-y-1.5">{assignment.permissions.map((grant, index) => <div key={`${assignment.assignment_id}-${grant.key}-${grant.scope_type}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2" style={{ background: "var(--surface-card)" }}><span className="text-xs" style={{ color: "var(--text-primary)" }}>{grant.description || permissionName(grant.key)}</span><span className="text-xs" style={{ color: "var(--text-muted)" }}>{permissionScopeLabel(grant.scope_type)}</span></div>)}</div> : <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>No permissions assigned.</p>}
-        </details>
-      </div>)}
+      {assignments.map((assignment) => {
+        const groups = groupPermissionGrants(assignment.permissions ?? []);
+        const permissionCount = groups.reduce((count, [, grants]) => count + grants.length, 0);
+        return <details key={assignment.assignment_id} className={ui.accessRole}>
+          <summary className={ui.accessRoleSummary}>
+            <span className="min-w-0"><span className="block text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{assignment.role_name}</span><span className="mt-1 block text-xs" style={{ color: "var(--text-muted)" }}>{permissionScopeLabel(assignment.assignment_scope_type)} access</span></span>
+            <span className="flex shrink-0 items-center gap-3"><span className={ui.permissionCount}>{permissionCount} permissions</span><ExpandChevron /></span>
+          </summary>
+          {groups.length ? <div className="mt-3 space-y-2">
+            {groups.map(([category, grants]) => <details key={`${assignment.assignment_id}-${category}`} className={ui.permissionCategory}>
+              <summary className={ui.permissionCategorySummary}><span className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{category}</span><span className="flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>{grants.length} {grants.length === 1 ? "permission" : "permissions"}<ExpandChevron /></span></summary>
+              <div className="mt-2 space-y-1.5">
+                {grants.map((grant) => <div key={`${assignment.assignment_id}-${grant.key}`} className={ui.permissionRow}>
+                  <span className="min-w-0 text-sm" style={{ color: "var(--text-primary)" }}>{grant.description || permissionName(grant.key)}</span>
+                  <span className="flex flex-wrap gap-1.5">{[...grant.scopes].sort().map((scope) => <span key={scope} className={ui.scopeBadge}>{permissionScopeLabel(scope)}</span>)}</span>
+                </div>)}
+              </div>
+            </details>)}
+          </div> : <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>No permissions assigned.</p>}
+        </details>;
+      })}
       {directGrants.length ? <div className="space-y-2"><h3 className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>Additional approved permissions</h3>{directGrants.map((grant) => <div key={`${grant.key}:${grant.scope_type}:${grant.scope_id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2" style={{ background: "var(--surface-hover)" }}><span className="text-xs" style={{ color: "var(--text-primary)" }}>{grant.description || permissionName(grant.key)}</span><span className="text-xs" style={{ color: "var(--text-muted)" }}>{permissionScopeLabel(grant.scope_type)}</span></div>)}</div> : null}
       {!assignments.length && !directGrants.length && <p className="text-sm" style={{ color: "var(--text-muted)" }}>No access assignments are available.</p>}
     </section>
 
-    <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
+    {(isOrganizationOwner || options.length > 0) && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
       <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Request additional permission</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Only permissions already held by a higher-authority approver are available to request.</p></div>
       {error && <ErrorBox message={error} />}
       {options.length ? <form className="space-y-3" onSubmit={submit}>
@@ -558,32 +625,49 @@ function MyAccessPanel() {
         <label className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Why do you need it?<textarea required minLength={5} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} rows={3} placeholder="Describe the work this permission is needed for." className="mt-1 w-full resize-y rounded-lg px-3 py-2 text-sm" style={inputStyle} /></label>
         <button type="submit" disabled={busy || !selected} className="rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: "var(--accent)" }}>{busy ? "Sending…" : "Send request"}</button>
       </form> : <p className="rounded-xl px-3 py-4 text-sm" style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>No additional permissions are currently available within your parent roles’ delegated access.</p>}
-    </section>
+    </section>}
 
-    <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
+    {!isOrganizationOwner && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
       <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Your permission requests</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Requests are reviewed by an authorized organisation administrator.</p></div>
       {requests.length ? <div className="divide-y" style={{ borderColor: "var(--border)" }}>{requests.map((request) => <div key={request.request_id} className="flex flex-wrap items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="text-sm" style={{ color: "var(--text-primary)" }}>{request.description || permissionName(request.permission_key)}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{permissionScopeLabel(request.scope_type)} · {new Date(request.requested_at).toLocaleString()}</p></div><span className="rounded-full px-2.5 py-1 text-xs capitalize" style={{ background: "var(--surface-hover)", color: "var(--text-secondary)" }}>{request.status}</span></div>)}</div> : <p className="text-sm" style={{ color: "var(--text-muted)" }}>You have not made any permission requests.</p>}
-    </section>
+    </section>}
   </div>;
 }
 
 function ActivityPanel() {
   const qc = useQueryClient();
   const { user } = useAuth();
-  const { authorization } = useAuthorization();
-  const [busyRequest, setBusyRequest] = useState<number | null>(null);
+  const { authorization, can } = useAuthorization();
+  const [busyRequest, setBusyRequest] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actorSearch, setActorSearch] = useState("");
   const [activityRoleFilter, setActivityRoleFilter] = useState("all");
   const [activityTypeFilter, setActivityTypeFilter] = useState("all");
   const [activitySince, setActivitySince] = useState("");
+  const canViewActivity = can("activity.view", "organization");
   const { data, isLoading, isError } = useQuery({
     queryKey: ["rbac", "organization-activity", authorization?.tenant_id ?? "", user?.user_id ?? ""],
     queryFn: fetchOrganizationActivity,
-    enabled: Boolean(authorization?.tenant_id && user?.user_id),
+    enabled: Boolean(authorization?.tenant_id && user?.user_id && canViewActivity),
   });
+  const { data: teamResponse = [], isLoading: teamsLoading, isError: teamsError } = useQuery<RbacTeam[]>({
+    queryKey: ["rbac", "teams", authorization?.tenant_id ?? "", user?.user_id ?? ""],
+    queryFn: fetchTeams,
+    enabled: Boolean(authorization?.tenant_id && user?.user_id && (can("teams.view") || can("teams.manage_members"))),
+  });
+  const inboxTeams = Array.isArray(teamResponse) ? teamResponse.filter((team) => can("teams.manage_members", "team", team.team_id)) : [];
+  const teamRequestQueries = useQueries({ queries: inboxTeams.map((team) => ({
+    queryKey: ["rbac", "team-requests", authorization?.tenant_id ?? "", user?.user_id ?? "", team.team_id],
+    queryFn: () => fetchTeamMembershipRequests(team.team_id),
+    enabled: Boolean(authorization?.tenant_id && user?.user_id),
+  })) });
+  const teamRequests = teamRequestQueries.flatMap((query, index) => {
+    const requests: TeamMembershipRequest[] = Array.isArray(query.data) ? query.data as TeamMembershipRequest[] : [];
+    return requests.map((request) => ({ ...request, team_id: inboxTeams[index].team_id, team_name: inboxTeams[index].name }));
+  });
+  const teamInboxError = teamsError || teamRequestQueries.some((query) => query.isError);
   async function decide(requestId: number, decision: "approve" | "reject") {
-    setBusyRequest(requestId); setError(null);
+    setBusyRequest(`permission:${requestId}`); setError(null);
     try {
       await resolvePermissionAccessRequest(requestId, decision);
       await Promise.all([
@@ -593,6 +677,18 @@ function ActivityPanel() {
         qc.invalidateQueries({ queryKey: ["rbac", "me"] }),
       ]);
     } catch (err) { setError(err instanceof Error ? err.message : "Could not update the request."); }
+    finally { setBusyRequest(null); }
+  }
+  async function decideTeamRequest(teamId: string, requestId: number, decision: "approve" | "reject") {
+    setBusyRequest(`team:${teamId}:${requestId}`); setError(null);
+    try {
+      await resolveTeamMembershipRequest(teamId, requestId, decision);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["rbac", "team-requests"] }),
+        qc.invalidateQueries({ queryKey: ["rbac", "team-members"] }),
+        qc.invalidateQueries({ queryKey: ["rbac", "me"] }),
+      ]);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not update the department request."); }
     finally { setBusyRequest(null); }
   }
   const events = Array.isArray(data?.events) ? data.events : [];
@@ -611,12 +707,16 @@ function ActivityPanel() {
   return <div className="space-y-5">
     {error && <ErrorBox message={error} />}
     {isError && <ErrorBox message="Activity could not be loaded." />}
-    {isLoading ? <section className="rounded-2xl p-5 text-sm" style={{ ...cardStyle, color: "var(--text-muted)" }}>Loading organisation activity…</section> : <>
-      <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
-        <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Permission requests</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Approve or reject requests that stay within your delegated permissions.</p></div>
-        {pending.length ? <div className="space-y-2">{pending.map((request: PendingPermissionAccessRequest) => <div key={request.request_id} className="rounded-xl p-3" style={{ border: "1px solid var(--border)" }}><div className="flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{request.requester_name} · {request.description || request.permission_key}</p><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{request.scope_type} · {new Date(request.requested_at).toLocaleString()}</p><p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>{request.reason}</p></div><div className="flex gap-2"><button disabled={busyRequest === request.request_id} onClick={() => void decide(request.request_id, "approve")} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Approve</button><button disabled={busyRequest === request.request_id} onClick={() => void decide(request.request_id, "reject")} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Reject</button></div></div></div>)}</div> : <p className="rounded-xl px-3 py-4 text-sm" style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>There are no pending permission requests.</p>}
+    {teamInboxError && <ErrorBox message="Some department membership requests could not be loaded." />}
+    {isLoading || teamsLoading || teamRequestQueries.some((query) => query.isLoading) ? <section className="rounded-2xl p-5 text-sm" aria-live="polite" style={{ ...cardStyle, color: "var(--text-muted)" }}>Loading organisation requests and activity…</section> : <>
+      <section className="rounded-2xl p-5 space-y-3" style={{ ...cardStyle, borderColor: pending.length + teamRequests.length ? "var(--accent)" : "var(--border)" }}>
+        <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Request inbox</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Department membership and permission requests that you can review.</p></div><span className={ui.permissionCount}>{pending.length + teamRequests.length} pending</span></div>
+        {pending.length || teamRequests.length ? <div className="space-y-2">
+          {pending.map((request: PendingPermissionAccessRequest) => <div key={`permission-${request.request_id}`} className="rounded-xl p-3" style={{ border: "1px solid var(--border)" }}><div className="flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><span className={ui.badge}>Permission request</span><p className="mt-2 text-sm font-medium" style={{ color: "var(--text-primary)" }}>{request.requester_name} · {request.description || request.permission_key}</p><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{request.scope_type} · {new Date(request.requested_at).toLocaleString()}</p><p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>{request.reason}</p></div><div className="flex gap-2"><button disabled={busyRequest === `permission:${request.request_id}`} onClick={() => void decide(request.request_id, "approve")} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Approve</button><button disabled={busyRequest === `permission:${request.request_id}`} onClick={() => void decide(request.request_id, "reject")} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Reject</button></div></div></div>)}
+          {teamRequests.map((request) => <div key={`team-${request.team_id}-${request.request_id}`} className="rounded-xl p-3" style={{ border: "1px solid var(--border)" }}><div className="flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><span className={ui.badge}>Department membership</span><p className="mt-2 text-sm font-medium" style={{ color: "var(--text-primary)" }}>{request.display_name} · {request.team_name}</p><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Requested {new Date(request.requested_at).toLocaleString()}</p></div><div className="flex gap-2"><button disabled={busyRequest === `team:${request.team_id}:${request.request_id}`} onClick={() => void decideTeamRequest(request.team_id, request.request_id, "approve")} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Approve</button><button disabled={busyRequest === `team:${request.team_id}:${request.request_id}`} onClick={() => void decideTeamRequest(request.team_id, request.request_id, "reject")} className="rounded-lg px-2.5 py-1.5 text-xs" style={buttonStyle}>Reject</button></div></div></div>)}
+        </div> : <p className="rounded-xl px-3 py-4 text-sm" style={{ background: "var(--surface-hover)", color: "var(--text-muted)" }}>There are no pending requests in the departments and permission scopes available to you.</p>}
       </section>
-      <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
+      {canViewActivity && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Organisation activity</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Recent role, membership, department and permission changes.</p></div><button type="button" disabled={!filteredEvents.length} onClick={() => downloadActivityCsv(filteredEvents)} className="rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50" style={buttonStyle}>Export filtered CSV</button></div>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           <input aria-label="Search activity by person or resource" value={actorSearch} onChange={(event) => setActorSearch(event.target.value)} placeholder="Search person or resource" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} />
@@ -624,17 +724,11 @@ function ActivityPanel() {
           <select aria-label="Filter activity type" value={activityTypeFilter} onChange={(event) => setActivityTypeFilter(event.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="all">All activity</option><option value="role">Role changes</option><option value="membership">Membership</option><option value="department">Departments</option><option value="permission">Permissions</option><option value="organisation">Organisation settings</option></select>
           <label className="flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>Since<input aria-label="Activity since date" type="date" value={activitySince} onChange={(event) => setActivitySince(event.target.value)} className="min-w-0 flex-1 rounded-lg px-2 py-2 text-sm" style={inputStyle} /></label>
         </div>
-        {filteredEvents.length ? <div className="divide-y" style={{ borderColor: "var(--border)" }}>{filteredEvents.map((event: OrganizationActivityEvent) => <div key={event.event_id} className="py-3"><div className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{activityActionLabel(event.action)}</p><p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>{event.actor_name} · {activityResourceLabel(event.resource_type)}{event.resource_name ? ` · ${event.resource_name}` : ""}</p></div><time className="text-xs" style={{ color: "var(--text-muted)" }}>{new Date(event.created_at).toLocaleString()}</time></div>{Object.keys(event.details).length > 0 && <p className="mt-1 break-words text-xs" style={{ color: "var(--text-muted)" }}>{Object.entries(event.details).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</p>}</div>)}</div> : <p className="text-sm" style={{ color: "var(--text-muted)" }}>{events.length ? "No activity matches these filters." : "No organisation activity has been recorded yet."}</p>}
+        {filteredEvents.length ? <div className={ui.activityTimeline}>{filteredEvents.map((event: OrganizationActivityEvent) => <div key={event.event_id} className={ui.activityEvent}><div className="flex flex-wrap items-start gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{activityActionLabel(event.action)}</p><p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>{event.actor_name} · {activityResourceLabel(event.resource_type)}{event.resource_name ? ` · ${event.resource_name}` : ""}</p></div><time className="text-xs" style={{ color: "var(--text-muted)" }}>{new Date(event.created_at).toLocaleString()}</time></div>{Object.keys(event.details).length > 0 && <p className="mt-1 break-words text-xs" style={{ color: "var(--text-muted)" }}>{Object.entries(event.details).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</p>}</div>)}</div> : <p className="text-sm" style={{ color: "var(--text-muted)" }}>{events.length ? "No activity matches these filters." : "No organisation activity has been recorded yet."}</p>}
       </section>
+      }
     </>}
   </div>;
-}
-
-function BillingPanel() {
-  return <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
-    <div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Billing</h2><p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Organisation billing and subscription management.</p></div>
-    <div className="rounded-xl p-4" style={{ background: "var(--surface-hover)" }}><p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>Billing is not connected</p><p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>This application has no billing provider or subscription records configured, so invoices and payment settings are not available here yet.</p></div>
-  </section>;
 }
 
 function PlatformPanel() {
@@ -652,6 +746,7 @@ function PlatformPanel() {
   const [platformTargetEmail, setPlatformTargetEmail] = useState("");
   const [platformRoleId, setPlatformRoleId] = useState("");
   const [platformPermissionGrants, setPlatformPermissionGrants] = useState<PermissionGrant[]>([]);
+  const [ownerInvitationUrl, setOwnerInvitationUrl] = useState("");
   const [permissionResource, setPermissionResource] = useState("");
   const [permissionAction, setPermissionAction] = useState("");
   const [permissionDescription, setPermissionDescription] = useState("");
@@ -679,7 +774,7 @@ function PlatformPanel() {
   return <div className="space-y-5"><ErrorBox message={error} />{notice && <div className="rounded-xl px-4 py-3 text-sm" style={{ background: "var(--surface-hover)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}>{notice}</div>}
     {can("permissions.register", "platform") && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Register permission</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Add an action to the shared permission catalogue for future role configuration.</p></div><form className="grid gap-2 md:grid-cols-[1fr_1fr_1.5fr_auto]" onSubmit={(event) => { event.preventDefault(); void run(async () => { await registerRbacPermission({ resource: permissionResource.trim().toLowerCase(), action: permissionAction.trim().toLowerCase(), description: permissionDescription.trim() || undefined }); setPermissionResource(""); setPermissionAction(""); setPermissionDescription(""); }, "Permission registered."); }}><input required pattern="[a-z][a-z0-9_.-]{0,79}" maxLength={80} aria-label="Permission resource" value={permissionResource} onChange={(e) => setPermissionResource(e.target.value)} placeholder="Resource" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><input required pattern="[a-z][a-z0-9_.-]{0,79}" maxLength={80} aria-label="Permission action" value={permissionAction} onChange={(e) => setPermissionAction(e.target.value)} placeholder="Action" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><input maxLength={500} aria-label="Permission description" value={permissionDescription} onChange={(e) => setPermissionDescription(e.target.value)} placeholder="Description (optional)" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><button disabled={busy} className="rounded-lg px-3 py-2 text-sm text-white" style={{ background: "var(--accent)" }}>Register</button></form></section>}
     {can("roles.view", "platform") && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Platform administrators</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Platform roles are independent of organisation memberships. Bootstrap access is configured during the RBAC migration.</p></div>{can("roles.assign", "platform") && <form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); void run(async () => { await assignPlatformSystemRole(platformTargetEmail.trim().toLowerCase(), Number(platformAssignmentRoleId)); setPlatformTargetEmail(""); setPlatformAssignmentRoleId(""); }, "Platform role assigned."); }}><input required type="email" aria-label="Target platform account email" value={platformTargetEmail} onChange={(e) => setPlatformTargetEmail(e.target.value)} placeholder="Account email" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><select required aria-label="Platform role to assign" value={platformAssignmentRoleId} onChange={(e) => setPlatformAssignmentRoleId(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="">Select role</option>{platformRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select><button disabled={busy || !platformTargetEmail || !platformAssignmentRoleId} className="rounded-lg px-3 py-2 text-sm" style={buttonStyle}>Assign</button></form>}<div className="divide-y" style={{ borderColor: "var(--border)" }}>{platformAssignments.map((assignment) => <div key={assignment.assignment_id} className="flex flex-wrap items-center gap-2 py-2"><div className="min-w-0 flex-1"><p className="text-sm" style={{ color: "var(--text-primary)" }}>{assignment.display_name}</p><p className="text-xs" style={{ color: "var(--text-muted)" }}>{assignment.email} · {assignment.role_name}</p></div>{can("roles.revoke", "platform") && <button disabled={busy} onClick={() => { if (window.confirm(`Revoke ${assignment.role_name} from ${assignment.email}?`)) void run(() => revokePlatformSystemRole(assignment.email, assignment.role_id), "Platform role revoked."); }} className="rounded-lg px-2.5 py-1.5 text-xs" style={{ ...buttonStyle, color: "var(--status-error-text)" }}>Revoke</button>}</div>)}{platformAssignments.length === 0 && <p className="py-3 text-sm" style={{ color: "var(--text-muted)" }}>No active platform role assignments.</p>}</div></section>}
-    {can("organizations.create", "platform") && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Create organisation</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>The owner receives a one-time invitation link in the response.</p></div><form className="grid gap-2 md:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); void run(async () => { const result = await createPlatformOrganization(name.trim(), ownerEmail.trim().toLowerCase()); setNotice(`Organisation created. Owner invitation token: ${result.owner_invitation.invite_token}`); setName(""); setOwnerEmail(""); }); }}><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Organisation name" aria-label="Organisation name" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><input required type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="Owner email" aria-label="Owner email" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><button disabled={busy} className="rounded-lg px-3 py-2 text-sm text-white" style={{ background: "var(--accent)" }}>Create</button></form></section>}
+    {can("organizations.create", "platform") && <section className="rounded-2xl p-5 space-y-3" style={cardStyle}><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Create organisation</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>The owner receives a one-time invitation link. Share it with the exact email address entered.</p></div><form className="grid gap-2 md:grid-cols-[1fr_1fr_auto]" onSubmit={(event) => { event.preventDefault(); void run(async () => { const result = await createPlatformOrganization(name.trim(), ownerEmail.trim().toLowerCase()); setNotice("Organisation created. Copy the one-time owner invitation link below."); setOwnerInvitationUrl(`${window.location.origin}/signup?invite_token=${encodeURIComponent(result.owner_invitation.invite_token)}`); setName(""); setOwnerEmail(""); }); }}><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Organisation name" aria-label="Organisation name" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><input required type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="Owner email" aria-label="Owner email" className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><button disabled={busy} className="rounded-lg px-3 py-2 text-sm text-white" style={{ background: "var(--accent)" }}>Create</button></form>{ownerInvitationUrl && <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"><label className="min-w-0 text-xs font-medium" style={{ color: "var(--text-secondary)" }}>One-time owner invitation link<input readOnly value={ownerInvitationUrl} className="mt-1 w-full rounded-lg px-3 py-2 text-xs" style={inputStyle} /></label><button type="button" onClick={() => { void navigator.clipboard.writeText(ownerInvitationUrl).then(() => setNotice("Owner invitation link copied."), () => setError("Clipboard access was blocked. Select and copy the invitation link manually.")); }} className="self-end rounded-lg px-3 py-2 text-xs" style={buttonStyle}>Copy link</button></div>}</section>}
     {canView && <section className="rounded-2xl p-5 space-y-4" style={cardStyle}><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold" style={{ color: "var(--text-primary)" }}>Platform organisations</h2><p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Platform operations are checked independently from organisation membership.</p></div><select aria-label="Selected organisation" value={selectedId} onChange={(e) => setOrganizationId(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="">Choose organisation</option>{organizations.map((org) => <option key={org.tenant_id} value={org.tenant_id}>{org.name}{org.is_active ? "" : " · suspended"}</option>)}</select></div>
       {selectedId && <><div className="flex flex-wrap gap-2">{can("organizations.update", "platform") && <><form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (editName.trim()) void run(() => updatePlatformOrganization(selectedId, { name: editName.trim() }), "Organisation name updated."); }}><input aria-label="Update organisation name" required maxLength={120} value={editName} onChange={(e) => setEditName(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle} /><button disabled={busy || !editName.trim()} className="rounded-lg px-3 py-2 text-xs" style={buttonStyle}>Save name</button></form><button disabled={busy} onClick={() => { const org = organizations.find((item) => item.tenant_id === selectedId); if (org) void run(() => updatePlatformOrganization(selectedId, { is_active: !org.is_active }), org.is_active ? "Organisation suspended." : "Organisation activated."); }} className="rounded-lg px-3 py-2 text-xs" style={buttonStyle}>{organizations.find((item) => item.tenant_id === selectedId)?.is_active ? "Suspend organisation" : "Activate organisation"}</button></>}{can("organizations.manage_owners", "platform") && canViewMembers && <><select aria-label="New owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="">Select active owner</option>{members.filter((member) => member.is_active).map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name} · {member.email}</option>)}</select><button disabled={busy || !ownerId} onClick={() => { if (window.confirm("Transfer organisation ownership to this member?")) void run(() => transferPlatformOrganizationOwner(selectedId, ownerId), "Organisation owner updated."); }} className="rounded-lg px-3 py-2 text-xs" style={buttonStyle}>Transfer owner</button></>}</div>
         {can("roles.assign", "platform") && can("roles.view", "platform") && canViewMembers && <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><select aria-label="Member for platform role assignment" value={roleUserId} onChange={(e) => setRoleUserId(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="">Select member</option>{members.filter((member) => member.is_active && !member.is_owner).map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}</select><select aria-label="Platform assigned role" value={roleId} onChange={(e) => setRoleId(e.target.value)} className="rounded-lg px-3 py-2 text-sm" style={inputStyle}><option value="">Select role</option>{roles.filter((role) => role.is_active && role.key !== "owner" && role.key !== "super_admin").map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}</select><button disabled={busy || !roleUserId || !roleId} onClick={() => void run(() => platformAssignRole(selectedId, { target_user_id: roleUserId, role_id: Number(roleId), scope_type: "organization" }), "Organisation role assigned.")} className="rounded-lg px-3 py-2 text-xs" style={buttonStyle}>Assign role</button></div>}
@@ -691,10 +786,10 @@ function PlatformPanel() {
 }
 
 export default function AccessControlPanels({ panel }: Props) {
-  if (panel === "teams") return <TeamPanel />;
-  if (panel === "roles") return <RolesPanel />;
-  if (panel === "my_access") return <MyAccessPanel />;
-  if (panel === "activity") return <ActivityPanel />;
-  if (panel === "billing") return <BillingPanel />;
-  return <PlatformPanel />;
+  const content = panel === "teams" ? <TeamPanel />
+    : panel === "roles" ? <RolesPanel />
+    : panel === "my_access" ? <MyAccessPanel />
+    : panel === "activity" ? <ActivityPanel />
+    : <PlatformPanel />;
+  return <div className={ui.panels}>{content}</div>;
 }

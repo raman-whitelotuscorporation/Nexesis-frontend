@@ -1,22 +1,25 @@
 "use client";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useCallback } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { Suspense, useEffect, useMemo, useCallback, useState } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useSessionStore } from "@/store/sessionStore";
 import { useShellStore } from "@/store/shellStore";
-import { fetchSessions, createSession } from "@/lib/api";
+import { fetchSessions, createSession, authFetch, BASE_URL } from "@/lib/api";
 import Sidebar from "@/components/Sidebar";
 import AppNavbar from "@/components/AppNavbar";
 import AppLoadingScreen from "@/components/AppLoadingScreen";
+import UsageWarning from "@/components/UsageWarning";
+import MembershipModal from "@/components/MembershipModal";
 import type { ChatSession } from "@/types/chat";
 
 function activeKey(userId: string) { return `wl_active_${userId}`; }
 
-export default function AppLayout({ children }: { children: ReactNode }) {
+function AppLayoutInner({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { user, authState, logout } = useAuth();
   const userId = user?.user_id ?? "";
 
@@ -40,6 +43,17 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   // Show "Back to chat" on non-chat pages
   const backHref = pathname.startsWith("/app/chat") ? undefined : "/app";
+
+  // ── Plan gate: no plan, no app ────────────────────────────────────────────
+  const gate = useQuery({
+    queryKey: ["plan-gate", userId],
+    queryFn: async () => {
+      const res = await authFetch(`${BASE_URL}/api/billing/gate`);
+      if (!res.ok) throw new Error("Plan check failed");
+      return res.json() as Promise<{ has_plan: boolean; is_owner: boolean }>;
+    },
+    enabled: authState === "authenticated" && !!userId,
+  });
 
   // ── Sessions fetch — single owner, staleTime 60s ──────────────────────────
   const { data: rawSessions } = useQuery({
@@ -84,6 +98,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   if (authState === "loading") return <AppLoadingScreen />;
   if (authState === "unauthenticated" || !user) return null;
+  if (gate.isLoading) return <AppLoadingScreen />;
+  // If the check itself fails, the app opens; chat and uploads are still enforced by the server.
+  if (gate.data && !gate.data.has_plan) {
+    return <MembershipModal isOwner={gate.data.is_owner} onDone={() => gate.refetch()} onSignOut={logout} />;
+  }
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: "var(--surface-page)" }}>
@@ -124,8 +143,17 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           user={user}
           onLogout={logout}
         />
+        <UsageWarning />
         {children}
       </div>
     </div>
+  );
+}
+
+export default function AppLayout({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={<AppLoadingScreen />}>
+      <AppLayoutInner>{children}</AppLayoutInner>
+    </Suspense>
   );
 }

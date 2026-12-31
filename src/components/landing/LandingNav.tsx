@@ -14,6 +14,7 @@ const openPalette = () => window.dispatchEvent(new Event("wl:palette"));
 const NAV_LINKS = [
   { label: "Features", href: "#features", id: "features" },
   { label: "How It Works", href: "#how-it-works", id: "how-it-works" },
+  { label: "Pricing", href: "/pricing", id: "pricing" },
   { label: "Integrations", href: "#integrations", id: "integrations" },
   { label: "Security", href: "#security", id: "security" },
   { label: "FAQ", href: "#faq", id: "faq" },

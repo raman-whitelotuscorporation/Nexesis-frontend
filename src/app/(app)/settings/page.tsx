@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import React, { useCallback, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
@@ -17,8 +18,9 @@ import {
   type OrganizationMember,
   type OrganizationSummary,
 } from "@/lib/api";
+import BillingSettings from "@/components/BillingSettings";
 
-type Tab = "profile" | "security" | "appearance" | "notifications";
+type Tab = "profile" | "security" | "appearance" | "notifications" | "billing";
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
   {
@@ -58,6 +60,16 @@ const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-4 h-4">
         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
         <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+    ),
+  },
+  {
+    id: "billing",
+    label: "Billing",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="w-4 h-4">
+        <rect x="3" y="5" width="18" height="14" rx="3" />
+        <path d="M3 10h18M7 15h4" />
       </svg>
     ),
   },
@@ -366,7 +378,7 @@ function AccountActionsSection() {
   async function transferOwner() {
     if (!selectedOwner) return;
     const target = transferTargets.find((member) => member.user_id === selectedOwner);
-    if (!target || !window.confirm(`Transfer ownership of ${organization?.name ?? "this organisation"} to ${target.display_name}?`)) return;
+    if (!target || !window.confirm(`Transfer ownership of ${organization?.name ?? "this organisation"} to ${target.display_name}? They will become the organisation owner, and your organisation role will change to Administrator. Continue?`)) return;
     setBusy(true); setMessage(null);
     try {
       await transferOrganizationOwnership(selectedOwner);
@@ -624,6 +636,7 @@ const SEARCH_MAP: Record<Tab, string[]> = {
   security:      ["password", "login", "session", "security", "2fa"],
   appearance:    ["theme", "dark", "light", "font", "density", "color", "appearance"],
   notifications: ["email", "notify", "alert", "digest", "notification"],
+  billing:       ["plan", "subscription", "payment", "invoice", "billing", "upgrade", "trial"],
 };
 
 export default function SettingsPage() {
@@ -640,6 +653,11 @@ function SettingsContent() {
   const initialTab = (searchParams.get("tab") as Tab | null);
   const [tab, setTab] = useState<Tab>(initialTab && TABS.find((x) => x.id === initialTab) ? initialTab : "profile");
   const [searchQuery, setSearchQuery] = useState("");
+  const linkedTab = searchParams.get("tab");
+  useEffect(() => {
+    const match = TABS.find((x) => x.id === linkedTab);
+    if (match) setTab(match.id);
+  }, [linkedTab]);
 
   const filteredTabs = searchQuery.trim()
     ? TABS.filter((t) => {
@@ -685,6 +703,7 @@ function SettingsContent() {
             {tab === "security"      && <SecurityTab onChangePassword={changePassword} />}
             {tab === "appearance"    && <AppearanceTab />}
             {tab === "notifications" && user && <NotificationsTab userId={user.user_id} />}
+            {tab === "billing"       && <BillingSettings />}
           </div>
         </div>
       </div>
